@@ -135,3 +135,37 @@ def test_ghostarchive_links_are_unescaped(waymore):
     output, _ = waymore.run("-i", "one.com", "-mode", "U", "--providers", "ghostarchive")
 
     assert output.split() == ["https://one.com/a?x=1&y=2"]
+
+
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        ("Read timed out.", "(archive.org): Read timed out."),
+        ("ALERT ACCESS DENIED", "Access Denied. Are you able"),
+        ("[Errno 111] Connection refused", "Connection Refused. Are you able"),
+    ],
+)
+def test_wayback_connection_errors(waymore, error, message):
+    def respond(url):
+        raise requests.exceptions.ReadTimeout(error)
+
+    waymore.respond(respond)
+    _, errors = waymore.run("-i", "one.com", "-mode", "U", "--providers", "wayback")
+
+    assert errors.count("Unable to get links") == 1
+    assert message in errors
+
+
+def test_wayback_error_responses_are_explained(waymore):
+    args = ("-i", "one.com", "-mode", "U", "--providers", "wayback")
+
+    waymore.respond(lambda url: FakeResponse("<html></html>", status=504))
+    _, errors = waymore.run(*args)
+    assert "Gateway Timeout" in errors
+    assert "-ko" not in errors
+    _, errors = waymore.run(*args, "-ko", "admin")
+    assert "caused by a complex -ko" in errors
+
+    waymore.respond(lambda url: FakeResponse("RobotAccess: Blocked Site Error", status=403))
+    _, errors = waymore.run(*args)
+    assert "they block the target site" in errors

@@ -4520,7 +4520,29 @@ def processWayBackPage(url):
                         return
                     # If a status other than 200, then stop
                     if resp.status_code != 200:
-                        if verbose():
+                        if resp.status_code in (502, 504):
+                            msg = (
+                                "Wayback - [ "
+                                + str(resp.status_code)
+                                + " ] Gateway Timeout from the Wayback Machine (Archive.org)."
+                            )
+                            if args.keywords_only:
+                                msg += (
+                                    " This may be caused by a complex -ko / --keywords-only regex."
+                                    " The pattern is used as a CDX filter with a .* prefix (e.g. .*your_pattern),"
+                                    " so it must match the rest of the URL to the end."
+                                    " Try simplifying the pattern, e.g. '\\. js' instead of '\\. js(\\?|$)'."
+                                )
+                            writerr(colored(msg, "red"))
+                        elif "blocked site error" in resp.text.lower():
+                            writerr(
+                                colored(
+                                    "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): Blocked Site Error (they block the target site)",
+                                    "red",
+                                )
+                            )
+                            stopSourceWayback = True
+                        elif verbose():
                             writerr(
                                 colored(
                                     "Wayback - [ " + str(resp.status_code) + " ] Error for " + url,
@@ -4707,82 +4729,18 @@ def getWaybackUrls():
             except Exception:
                 totalPages = -1
         except Exception as e:
-            try:
-                # If the rate limit was reached end now
-                if resp.status_code == 429:
-                    writerr(
-                        colored(
-                            "Wayback - [ 429 ] Rate limit reached so unable to get links.",
-                            "red",
-                        )
-                    )
-                    return
-
-                # If a status other of 503, then the site is unavailable
-                if resp.status_code == 503:
-                    writerr(
-                        colored(
-                            "Wayback - [ 503 ] The Wayback Machine (Archive.org) is currently unavailable. It may be down for maintenance. You can check https://web.archive.org/cdx/ to verify.",
-                            "red",
-                        )
-                    )
-                    return
-
-                # If a Gateway Timeout, show a hint if -ko was used
-                if resp.status_code in (502, 504):
-                    msg = (
-                        "Wayback - [ "
-                        + str(resp.status_code)
-                        + " ] Gateway Timeout from the Wayback Machine (Archive.org)."
-                    )
-                    if args.keywords_only:
-                        msg += (
-                            " This may be caused by a complex -ko / --keywords-only regex."
-                            " The pattern is used as a CDX filter with a .* prefix (e.g. .*your_pattern),"
-                            " so it must match the rest of the URL to the end."
-                            " Try simplifying the pattern, e.g. '\\. js' instead of '\\. js(\\?|$)'."
-                        )
-                    writerr(colored(msg, "red"))
-                    return
-
-                if resp.text.lower().find("blocked site error") > 0:
-                    writerr(
-                        colored(
-                            "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): Blocked Site Error (they block the target site)",
-                            "red",
-                        )
-                    )
-                else:
-                    writerr(
-                        colored(
-                            "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): "
-                            + str(resp.text.strip()),
-                            "red",
-                        )
-                    )
-            except Exception:
-                if str(e).lower().find("alert access denied"):
-                    writerr(
-                        colored(
-                            "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): Access Denied. Are you able to manually visit https://web.archive.org/? Your ISP may be blocking you, e.g. your adult content filter is on (why it triggers that filter I don't know, but it has happened!)",
-                            "red",
-                        )
-                    )
-                elif str(e).lower().find("connection refused"):
-                    writerr(
-                        colored(
-                            "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): Connection Refused. Are you able to manually visit https://web.archive.org/? Your ISP may be blocking your IP)",
-                            "red",
-                        )
-                    )
-                else:
-                    writerr(
-                        colored(
-                            "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): "
-                            + str(e),
-                            "red",
-                        )
-                    )
+            reason = str(e)
+            if "alert access denied" in reason.lower():
+                reason = "Access Denied. Are you able to manually visit https://web.archive.org/? Your ISP may be blocking you, e.g. your adult content filter is on (why it triggers that filter I don't know, but it has happened!)"
+            elif "connection refused" in reason.lower():
+                reason = "Connection Refused. Are you able to manually visit https://web.archive.org/? Your ISP may be blocking your IP)"
+            writerr(
+                colored(
+                    "Wayback - [ ERR ] Unable to get links from Wayback Machine (archive.org): "
+                    + reason,
+                    "red",
+                )
+            )
             return
 
         if args.check_only:
