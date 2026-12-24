@@ -1318,6 +1318,8 @@ def getConfig():
         # Also, if a path is passed, the subs will not be used
         if args.no_subs or inputIsDomainANDPath:
             subs = ""
+        else:
+            subs = "*."
 
         # Try to get the config file values
         useDefaults = False
