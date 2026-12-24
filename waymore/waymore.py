@@ -1310,6 +1310,40 @@ def showOptions():
         writerr(colored("ERROR showOptions: " + str(e), "red"))
 
 
+def getWaymorePath():
+    """
+    Get the default directory for the config file and results, depending on the OS
+    """
+    if os.name == "nt":
+        return Path(os.path.join(os.getenv("APPDATA", ""), "waymore"))
+    if sys.platform == "darwin":
+        return Path(os.path.expanduser("~/Library/Application Support/waymore"))
+    return Path(os.path.expanduser("~/.config/waymore"))
+
+
+def createDefaultConfig(configPath):
+    """
+    Create a config file using the DEFAULT_* constants
+    """
+    os.makedirs(configPath.parent, exist_ok=True)
+    defaultConfig = f"""FILTER_CODE: {DEFAULT_FILTER_CODE}
+FILTER_MIME: {DEFAULT_FILTER_MIME}
+FILTER_URL: {DEFAULT_FILTER_URL}
+FILTER_KEYWORDS: {DEFAULT_FILTER_KEYWORDS}
+URLSCAN_API_KEY:
+VIRUSTOTAL_API_KEY:
+CONTINUE_RESPONSES_IF_PIPED: True
+WEBHOOK_DISCORD: YOUR_WEBHOOK
+TELEGRAM_BOT_TOKEN: YOUR_TOKEN
+TELEGRAM_CHAT_ID: YOUR_CHAT_ID
+DEFAULT_OUTPUT_DIR:
+INTELX_API_KEY:
+SOURCE_IP:
+"""
+    with open(configPath, "w", encoding="utf-8") as f:
+        f.write(defaultConfig)
+
+
 def warnIfNoURLScanKey():
     """
     If there is no URLScan API key, warn the user what they are missing out on. This is only shown once, even if there are many inputs
@@ -1372,13 +1406,7 @@ def getConfig():
         useDefaults = False
         try:
             # Get the path of the config file. If -c / --config argument is not passed, then it defaults to config.yml in the same directory as the run file
-            if os.name == "nt":
-                waymorePath = Path(os.path.join(os.getenv("APPDATA", ""), "waymore"))
-            elif sys.platform == "darwin":
-                waymorePath = Path(os.path.expanduser("~/Library/Application Support/waymore"))
-            else:
-                waymorePath = Path(os.path.expanduser("~/.config/waymore"))
-
+            waymorePath = getWaymorePath()
             if args.config is None:
                 configPath = waymorePath / "config.yml"
             else:
@@ -1387,26 +1415,7 @@ def getConfig():
             # If the config file doesn't exist, create the default one
             if not os.path.isfile(configPath):
                 try:
-                    # Make sure the directory exists
-                    if configPath.parent != Path("."):
-                        os.makedirs(configPath.parent, exist_ok=True)
-                    # Create the default config content using the DEFAULT_* constants
-                    defaultConfig = f"""FILTER_CODE: {DEFAULT_FILTER_CODE}
-FILTER_MIME: {DEFAULT_FILTER_MIME}
-FILTER_URL: {DEFAULT_FILTER_URL}
-FILTER_KEYWORDS: {DEFAULT_FILTER_KEYWORDS}
-URLSCAN_API_KEY:
-VIRUSTOTAL_API_KEY:
-CONTINUE_RESPONSES_IF_PIPED: True
-WEBHOOK_DISCORD: YOUR_WEBHOOK
-TELEGRAM_BOT_TOKEN: YOUR_TOKEN
-TELEGRAM_CHAT_ID: YOUR_CHAT_ID
-DEFAULT_OUTPUT_DIR:
-INTELX_API_KEY:
-SOURCE_IP:
-"""
-                    with open(configPath, "w", encoding="utf-8") as f:
-                        f.write(defaultConfig)
+                    createDefaultConfig(configPath)
                     writerr(
                         colored(
                             'Config file not found - created default config at "'
@@ -1757,7 +1766,7 @@ SOURCE_IP:
             WEBHOOK_DISCORD = ""
             TELEGRAM_BOT_TOKEN = ""
             TELEGRAM_CHAT_ID = ""
-            DEFAULT_OUTPUT_DIR = os.path.expanduser("~/.config/waymore")
+            DEFAULT_OUTPUT_DIR = str(getWaymorePath())
             SOURCE_IP = args.source_ip
 
         # Build HTTP adapters (after SOURCE_IP is resolved)
@@ -7477,53 +7486,16 @@ def ensureConfigExists():
     This is called at the very start of main() so the config is created
     even when running with -h or with no arguments.
     """
+    # The arguments haven't been parsed yet, so writerr can't be used
     try:
-        # Determine the default config path based on the OS
-        if os.name == "nt":
-            waymoreCfgPath = Path(os.path.join(os.getenv("APPDATA", ""), "waymore"))
-        elif sys.platform == "darwin":
-            waymoreCfgPath = Path(os.path.expanduser("~/Library/Application Support/waymore"))
-        else:
-            waymoreCfgPath = Path(os.path.expanduser("~/.config/waymore"))
-
-        configPath = waymoreCfgPath / "config.yml"
-
+        configPath = getWaymorePath() / "config.yml"
         if not os.path.isfile(configPath):
-            # Make sure the directory exists
-            os.makedirs(configPath.parent, exist_ok=True)
-            # Create the default config content using the DEFAULT_* constants
-            defaultConfig = f"""FILTER_CODE: {DEFAULT_FILTER_CODE}
-FILTER_MIME: {DEFAULT_FILTER_MIME}
-FILTER_URL: {DEFAULT_FILTER_URL}
-FILTER_KEYWORDS: {DEFAULT_FILTER_KEYWORDS}
-URLSCAN_API_KEY:
-VIRUSTOTAL_API_KEY:
-CONTINUE_RESPONSES_IF_PIPED: True
-WEBHOOK_DISCORD: YOUR_WEBHOOK
-TELEGRAM_BOT_TOKEN: YOUR_TOKEN
-TELEGRAM_CHAT_ID: YOUR_CHAT_ID
-DEFAULT_OUTPUT_DIR:
-INTELX_API_KEY:
-SOURCE_IP:
-"""
-            with open(configPath, "w", encoding="utf-8") as f:
-                f.write(defaultConfig)
-            writerr(
-                colored(
-                    'Config file not found - created default config at "' + str(configPath) + '"',
-                    "yellow",
-                )
-            )
+            createDefaultConfig(configPath)
+            message = f'Config file not found - created default config at "{configPath}"'
+            print(colored(message, "yellow"), file=sys.stderr)
     except Exception as e:
-        try:
-            writerr(
-                colored(
-                    "Config file not found, but failed to create default config file: " + str(e),
-                    "red",
-                )
-            )
-        except Exception:
-            pass
+        message = f"Config file not found, but failed to create default config file: {e}"
+        print(colored(message, "red"), file=sys.stderr)
 
 
 # Run waymore

@@ -21,7 +21,9 @@ def test_secrets_are_hidden_in_error_messages(waymore):
     output, errors = waymore.run(*args, config=config)
 
     assert errors.count("Max retries exceeded") == 3
-    assert "secret" not in output + errors
+    # Ignore the message about the config file, because the path includes the name of this test
+    messages = [line for line in (output + errors).splitlines() if "config.yml" not in line]
+    assert "secret" not in "".join(messages)
 
 
 def wayback_links(*links):
@@ -96,3 +98,12 @@ def test_home_directory_can_be_used_in_the_default_output_directory(waymore):
     assert "not a valid directory" not in errors
     links = waymore.home / "out" / "results" / "one.com" / "waymore.txt"
     assert links.read_text().split() == ["https://one.com/a"]
+
+
+def test_message_is_shown_if_the_default_config_is_created(waymore):
+    args = ("-i", "one.com", "-mode", "U", "--providers", "wayback")
+    message = "Config file not found - created default config at"
+
+    assert message in waymore.run(*args)[1]
+    assert len(list(waymore.home.rglob("waymore/config.yml"))) == 1
+    assert message not in waymore.run(*args)[1]
