@@ -172,3 +172,18 @@ def test_source_ip_is_used_with_a_proxy(waymore):
     pool = adapter.proxy_manager_for("http://proxy:8080").connection_from_url("https://one.com")
 
     assert pool.conn_kw["source_address"] == ("127.0.0.1", 0)
+
+
+def test_filter_arguments_are_used_if_the_config_file_is_invalid(waymore):
+    config = waymore.home / "invalid.yml"
+    config.write_text("FILTER_CODE: [")
+    args = ("-i", "one.com", "-mode", "U", "--providers", "wayback")
+
+    _, errors = waymore.run(*args, "-mc", "500", "-mt", "text/html", config=str(config))
+    assert "formatting error" in errors
+    assert "filter=mimetype:text/html" in waymore.requested[-1]
+    assert "filter=statuscode:500" in waymore.requested[-1]
+
+    waymore.run(*args, "-fc", "301", "-ft", "text/css", config=str(config))
+    assert "filter=!mimetype:warc/revisit|text/css&" in waymore.requested[-1]
+    assert "filter=!statuscode:301&" in waymore.requested[-1]

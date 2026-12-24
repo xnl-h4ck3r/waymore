@@ -1745,10 +1745,10 @@ SOURCE_IP:
         # Use defaults if required
         if useDefaults:
             FILTER_URL = DEFAULT_FILTER_URL
-            MATCH_MIME = ""
-            FILTER_MIME = DEFAULT_FILTER_MIME
-            MATCH_CODE = ""
-            FILTER_CODE = DEFAULT_FILTER_CODE
+            MATCH_MIME = args.mt.lower() if args.mt else ""
+            FILTER_MIME = args.ft.lower() if args.ft else DEFAULT_FILTER_MIME
+            MATCH_CODE = args.mc if args.mc else ""
+            FILTER_CODE = args.fc if args.fc else DEFAULT_FILTER_CODE
             URLSCAN_API_KEY = ""
             VIRUSTOTAL_API_KEY = ""
             INTELX_API_KEY = ""
