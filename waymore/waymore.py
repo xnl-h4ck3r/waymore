@@ -3456,8 +3456,11 @@ def getURLScanDOM(originalUrl, domUrl):
                     session = TimeoutSession()
                     session.mount("https://", HTTP_ADAPTER)
                     session.mount("http://", HTTP_ADAPTER)
+                    # Pass the API-Key header because URLScan only returns the DOM if you are logged in
                     resp = session.get(
-                        domUrl, headers={"User-Agent": userAgent}, allow_redirects=True
+                        domUrl,
+                        headers={"User-Agent": userAgent, "API-Key": URLSCAN_API_KEY},
+                        allow_redirects=True,
                     )
 
                     # Get raw content bytes first

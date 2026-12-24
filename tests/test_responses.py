@@ -103,6 +103,21 @@ def test_wayback_errors_are_not_saved_as_responses(waymore):
     assert (waymore.module.successCount, waymore.module.failureCount) == (1, 1)
 
 
+def test_urlscan_api_key_is_sent_when_downloading_responses(waymore):
+    def respond(url):
+        if "search_after" in url:
+            return FakeResponse('{"results": []}')
+        if "urlscan.io/api" in url:
+            return urlscan_results("https://one.com/page")
+        return FakeResponse("<html></html>")
+
+    waymore.respond(respond)
+    config = waymore.config(URLSCAN_API_KEY="urlscan-key")
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", "urlscan", config=config)
+
+    assert waymore.headers["https://urlscan.io/dom/id0"]["API-Key"] == "urlscan-key"
+
+
 def test_urlscan_errors_are_not_saved_as_responses(waymore):
     def respond(url):
         if "search_after" in url:

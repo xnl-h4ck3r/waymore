@@ -47,6 +47,7 @@ class WaymoreRunner:
         self.module = module
         self.home = home
         self.requested = []  # Every URL requested, apart from the check for the latest version
+        self.headers = {}  # The headers sent for each URL
         self._monkeypatch = monkeypatch
         self._capsys = capsys
         self.respond(lambda url: FakeResponse())
@@ -66,6 +67,7 @@ class WaymoreRunner:
                 if "raw.githubusercontent.com" in url:
                     return FakeResponse()
                 runner.requested.append(url)
+                runner.headers[url] = kwargs.get("headers", {})
                 return handler(url)
 
             def post(self, url, **kwargs):
