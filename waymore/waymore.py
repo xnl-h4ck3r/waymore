@@ -2600,11 +2600,12 @@ def processURLOutput():
 
             # If the -ow / --output_overwrite argument was passed and the file exists already, get the contents of the file to include
             appendedUrls = False
+            existingLinks = set()
             if not args.output_overwrite:
                 try:
-                    with open(filename) as existingLinks:
-                        for link in existingLinks.readlines():
-                            linksFound.add(link.strip())
+                    with open(filename) as existingFile:
+                        existingLinks = {link.strip() for link in existingFile}
+                    linksFound.update(existingLinks)
                     appendedUrls = True
                 except Exception:
                     pass
@@ -2627,14 +2628,16 @@ def processURLOutput():
                     sys.exit()
 
             # Go through all links, and output what was found
-            # If the -ra --regex-after was passed then only output if it matches
+            # If the -ra --regex-after was passed then only output if it matches, but always keep links that were already in the file
             outputCount = 0
             for link in linksFound:
                 try:
-                    if args.regex_after is None or re.search(
+                    matched = args.regex_after is None or re.search(
                         args.regex_after, link, flags=re.IGNORECASE
-                    ):
+                    )
+                    if matched or link in existingLinks:
                         outFile.write(link + "\n")
+                    if matched:
                         # If the tool is piped to pass output to something else, then write the link
                         if not sys.stdout.isatty():
                             write(link, True)
