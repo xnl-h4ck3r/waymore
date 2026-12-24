@@ -2942,6 +2942,13 @@ def isExcluded(filterValues, value):
     return regex is not None and regex.search(value) is not None
 
 
+def encodeFilter(value):
+    """
+    Encode the characters in a filter that have a special meaning in a URL, otherwise the CDX APIs would get a different filter
+    """
+    return re.sub("[%&+#]", lambda match: quote(match.group(0), safe=""), value)
+
+
 def matchPattern(matchValues):
     """
     Build a regex pattern to match any of the comma separated values of MATCH_MIME, MATCH_CODE or FILTER_KEYWORDS
@@ -3014,9 +3021,9 @@ def waybackFilters():
     Get the MIME type, status code and keywords filters for a request to the Wayback CDX API
     """
     if MATCH_MIME.strip() != "":
-        filterMIME = "&filter=mimetype:" + matchPattern(MATCH_MIME)
+        filterMIME = "mimetype:" + matchPattern(MATCH_MIME)
     else:
-        filterMIME = "&filter=!mimetype:warc/revisit"
+        filterMIME = "!mimetype:warc/revisit"
         if excludePattern(FILTER_MIME) != "":
             filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
 
@@ -3026,7 +3033,10 @@ def waybackFilters():
     elif excludePattern(FILTER_CODE) != "":
         filterCode = "&filter=!statuscode:" + excludePattern(FILTER_CODE)
 
-    return filterMIME + filterCode + keywordsFilter("original")
+    # The CDX APIs may not recognise a + in a MIME type, e.g. image/svg+xml, even if it is escaped, so match any character instead
+    filterMIME = encodeFilter(filterMIME.replace("\\+", "."))
+
+    return "&filter=" + filterMIME + filterCode + keywordsFilter("original")
 
 
 def commonCrawlFilters():
@@ -3034,9 +3044,9 @@ def commonCrawlFilters():
     Get the MIME type, status code and keywords filters for a request to the Common Crawl API
     """
     if MATCH_MIME.strip() != "":
-        filterMIME = "&filter=~mime:(" + matchPattern(MATCH_MIME) + ")"
+        filterMIME = "~mime:(" + matchPattern(MATCH_MIME) + ")"
     else:
-        filterMIME = "&filter=!~mime:(warc/revisit"
+        filterMIME = "!~mime:(warc/revisit"
         if excludePattern(FILTER_MIME) != "":
             filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
         filterMIME = filterMIME + ")"
@@ -3047,7 +3057,10 @@ def commonCrawlFilters():
     elif excludePattern(FILTER_CODE) != "":
         filterCode = "&filter=!~status:(" + excludePattern(FILTER_CODE) + ")"
 
-    return filterMIME + filterCode + keywordsFilter("~url")
+    # The CDX APIs may not recognise a + in a MIME type, e.g. image/svg+xml, even if it is escaped, so match any character instead
+    filterMIME = encodeFilter(filterMIME.replace("\\+", "."))
+
+    return "&filter=" + filterMIME + filterCode + keywordsFilter("~url")
 
 
 def keywordsFilter(filterField):
@@ -3057,8 +3070,8 @@ def keywordsFilter(filterField):
     if not args.keywords_only:
         return ""
     if args.keywords_only == "#CONFIG":
-        return cdxKeywordsFilter(matchPattern(FILTER_KEYWORDS), filterField)
-    return cdxKeywordsFilter(args.keywords_only, filterField)
+        return cdxKeywordsFilter(encodeFilter(matchPattern(FILTER_KEYWORDS)), filterField)
+    return cdxKeywordsFilter(encodeFilter(args.keywords_only), filterField)
 
 
 def cdxKeywordsFilter(pattern, filterField="original"):
@@ -4640,9 +4653,6 @@ def getWaybackUrls():
         stopSourceWayback = False
         linksFoundWayback = set()
 
-        # If there any \+ in the MIME types, e.g. image/svg\+xml (the backslash is because it was previosuly escaped), then replace the \+ with a . otherwise the wayback API does not recognise it
-        filters = waybackFilters().replace("\\+", ".")
-
         # Add the date filters if they were passed
         if args.from_date is None:
             filterFrom = ""
@@ -4665,7 +4675,7 @@ def getWaybackUrls():
                 WAYBACK_URL.replace("{DOMAIN}", subs + quote(argsInput) + path).replace(
                     "{COLLAPSE}", ""
                 )
-                + filters
+                + waybackFilters()
                 + filterFrom
                 + filterTo
                 + "&page="

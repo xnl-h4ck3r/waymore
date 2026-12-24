@@ -2,6 +2,7 @@
 
 import json
 import re
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from conftest import FakeResponse
@@ -149,3 +150,18 @@ def test_urlscan_date_range(waymore, to_date, expected):
     waymore.run(*args, "-to", to_date)
 
     assert f"date:[2019-01-01%20TO%20{expected}]" in waymore.requested[0]
+
+
+@pytest.mark.parametrize("mode, source", [("U", "wayback"), ("R", "wayback"), ("U", "commoncrawl")])
+def test_special_characters_in_api_filters(waymore, mode, source):
+    waymore.module.getCommonCrawlIndexes = lambda: {"https://index.commoncrawl.org/index"}
+    keywords = r"a&b=c\+d|%20|#"
+    args = ("-mode", mode, "--providers", source, "-mt", "application/ld+json", "-ko", keywords)
+    waymore.run("-i", "one.com", *args)
+
+    # Decode the request in the same way as a server does
+    query = parse_qsl(urlsplit(waymore.requested[0]).query)
+    mime, _, original = (value.split(":", 1)[1] for key, value in query if key == "filter")
+    assert re.fullmatch(mime, "application/ld+json")
+    assert not re.fullmatch(mime, "application/json")
+    assert original == f".*({keywords}).*"
