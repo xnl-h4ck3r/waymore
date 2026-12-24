@@ -1,6 +1,7 @@
 """How the options behave."""
 
 import json
+import re
 
 import pytest
 from conftest import FakeResponse
@@ -41,3 +42,18 @@ def test_no_subs(waymore, source, extra):
 
     output, _ = waymore.run(*args, "-n", config=config)
     assert sorted(output.split()) == ["https://one.com/a", "https://www.one.com/b"]
+
+
+def test_timeout_is_used_for_every_download(waymore):
+    def respond(url):
+        if "cdx/search/cdx" in url:
+            return FakeResponse("20200101000000 https://one.com/a text/html 200 X")
+        return links("https://one.com/a")(url)
+
+    waymore.respond(respond)
+    providers = "wayback,urlscan,ghostarchive"
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", providers, "-t", "7")
+
+    downloads = [url for url in waymore.requested if re.search("/web/|/dom/|[.]warc$", url)]
+    assert len(downloads) == 3
+    assert {waymore.options[url]["timeout"] for url in downloads} == {7}

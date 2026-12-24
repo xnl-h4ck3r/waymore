@@ -2321,6 +2321,7 @@ def processArchiveUrl(url):
                         url=archiveUrl,
                         headers={"User-Agent": userAgent},
                         allow_redirects=True,
+                        timeout=args.timeout,
                     )
 
                     # An archived page can have any status, but the Wayback Machine always adds a Memento-Datetime header to them.
@@ -3543,6 +3544,7 @@ def getURLScanDOM(originalUrl, domUrl):
                         domUrl,
                         headers={"User-Agent": userAgent, "API-Key": URLSCAN_API_KEY},
                         allow_redirects=True,
+                        timeout=args.timeout,
                     )
 
                     contentType = getContentType(resp)
