@@ -13,7 +13,7 @@ Now **waymore** gets URL's from ALL of those sources too (with ability to filter
 
 - Wayback Machine (web.archive.org)
 - Common Crawl (index.commoncrawl.org)
-- Alien Vault OTX (otx.alienvault.com)
+- Alien Vault OTX (otx.alienvault.com) - requires a **FREE** API key, which you can get by [signing up here](https://otx.alienvault.com/accounts/signup)
 - URLScan (urlscan.io)
 - Virus Total (virustotal.com)
 - GhostArchive (ghostarchive.org)
@@ -152,7 +152,7 @@ The `config.yml` file (typically in `~/.config/waymore/`) have values that can b
 - `FILTER_URL` - Response code exclusions we will use to filter links and responses from web.archive.org through their API, e.g. `.css,.jpg`
 - `FILTER_KEYWORDS` - Only links and responses will be returned that contain the specified keywords if the `-ko`/`--keywords-only` argument is passed (without providing an explicit value on the command line), e.g. `admin,portal`
 - `URLSCAN_API_KEY` - You can sign up to [urlscan.io](https://urlscan.io/user/signup) to get a **FREE** API key (there are also paid subscriptions available). It is **HIGHLY recommended** you get a key and put it into the config file. Without one, you can still get links from URLScan (slower, and maybe fewer), but NO archived responses can be downloaded. NOTE: You will get rate limited unless you have a full paid subscription.
-- `ALIENVAULT_API_KEY` - You can sign up to [otx.alienvault.com](https://otx.alienvault.com) to get a **FREE** API key. AlienVault now requires a key, so without one NO links can be retrieved from it. NOTE: If you already have a `config.yml` file from an older version, you will need to add this key to it.
+- `ALIENVAULT_API_KEY` - You can sign up to [Alien Vault OTX](https://otx.alienvault.com/accounts/signup) to get a **FREE** API key. Once you have confirmed your email address and logged in, your key is shown on the [API Integration](https://otx.alienvault.com/api) page as `Your OTX Key`. AlienVault now requires a key, so without one NO links can be retrieved from it. NOTE: If you already have a `config.yml` file from an older version, you will need to add this key to it.
 - `CONTINUE_RESPONSES_IF_PIPED` - If retrieving archive responses doesn't complete, you will be prompted next time whether you want to continue with the previous run. However, if `stdout` is piped to another process it is assumed you don't want to have an interactive prompt. A value of `True` (default) will determine assure the previous run will be continued. if you want a fresh run every time then set to `False`.
 - `WEBHOOK_DISCORD` - If the `--notify-discord` argument is passed, `waymore` will send a notification to this Discord wehook.
 - `TELEGRAM_BOT_TOKEN` - If the `--notify-telegram` argument is passed, `waymore` will use this token to send a notification to Telegram.
