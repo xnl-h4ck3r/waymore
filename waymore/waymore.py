@@ -7142,75 +7142,41 @@ def argcheckPercent(value):
     return ivalue
 
 
-def notifyDiscord():
-    global WEBHOOK_DISCORD, args
+def sendNotification(service, url, data):
+    """
+    Send a notification to Discord or Telegram, and warn the user if it fails
+    """
     try:
-        data = {
-            "content": "waymore has finished for `-i "
-            + args.input
-            + " -mode "
-            + args.mode
-            + "` ! 🤘",
-            "username": "waymore",
-        }
-        try:
-            session = TimeoutSession()
-            if HTTP_ADAPTER is not None:
-                session.mount("https://", HTTP_ADAPTER)
-                session.mount("http://", HTTP_ADAPTER)
-            result = session.post(WEBHOOK_DISCORD, json=data)
-            if 300 <= result.status_code < 200:
-                writerr(
-                    colored(
-                        getSPACER(
-                            "WARNING: Failed to send notification to Discord - " + result.json()
-                        ),
-                        "yellow",
-                    )
-                )
-        except Exception as e:
-            writerr(
-                colored(
-                    getSPACER("WARNING: Failed to send notification to Discord - " + str(e)),
-                    "yellow",
-                )
-            )
+        session = TimeoutSession()
+        if HTTP_ADAPTER is not None:
+            session.mount("https://", HTTP_ADAPTER)
+            session.mount("http://", HTTP_ADAPTER)
+        result = session.post(url, json=data)
+        error = "" if 200 <= result.status_code < 300 else f"{result.status_code} {result.text}"
     except Exception as e:
-        writerr(colored("ERROR notifyDiscord 1: " + str(e), "red"))
+        error = str(e)
+    if error != "":
+        writerr(
+            colored(
+                getSPACER("WARNING: Failed to send notification to " + service + " - " + error),
+                "yellow",
+            )
+        )
+
+
+def notificationText():
+    # There is no -i argument if the input was piped from another program
+    return f"waymore has finished for `-i {args.input or '<stdin>'} -mode {args.mode}` ! 🤘"
+
+
+def notifyDiscord():
+    data = {"content": notificationText(), "username": "waymore"}
+    sendNotification("Discord", WEBHOOK_DISCORD, data)
 
 
 def notifyTelegram():
-    global TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, args
-    try:
-        url = "https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage"
-        data = {
-            "chat_id": TELEGRAM_CHAT_ID,
-            "text": "waymore has finished for `-i " + args.input + " -mode " + args.mode + "` ! 🤘",
-        }
-        try:
-            session = TimeoutSession()
-            if HTTP_ADAPTER is not None:
-                session.mount("https://", HTTP_ADAPTER)
-                session.mount("http://", HTTP_ADAPTER)
-            result = session.post(url, json=data)
-            if 300 <= result.status_code < 200:
-                writerr(
-                    colored(
-                        getSPACER(
-                            "WARNING: Failed to send notification to Telegram - " + result.json()
-                        ),
-                        "yellow",
-                    )
-                )
-        except Exception as e:
-            writerr(
-                colored(
-                    getSPACER("WARNING: Failed to send notification to Telegram - " + str(e)),
-                    "yellow",
-                )
-            )
-    except Exception as e:
-        writerr(colored("ERROR notifyTelegram 1: " + str(e), "red"))
+    url = "https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage"
+    sendNotification("Telegram", url, {"chat_id": TELEGRAM_CHAT_ID, "text": notificationText()})
 
 
 def checkScript(script):

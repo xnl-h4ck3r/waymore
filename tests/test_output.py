@@ -1,5 +1,6 @@
 """The URL output file, and messages."""
 
+import pytest
 import requests
 from conftest import FakeResponse
 
@@ -53,3 +54,34 @@ def test_error_is_shown_if_the_output_file_cannot_be_opened(waymore):
 
     assert f"Unable to write links to {directory}" in errors
     assert output.split() == ["https://one.com/page"]
+
+
+NOTIFICATIONS = {
+    "WEBHOOK_DISCORD": "https://discord.com/api/webhooks/1/discord-secret",
+    "TELEGRAM_BOT_TOKEN": "telegram-secret",
+    "TELEGRAM_CHAT_ID": "1",
+}
+
+
+@pytest.mark.parametrize("arg, service", [("-nd", "Discord"), ("-nt", "Telegram")])
+def test_failed_notifications_are_reported(waymore, arg, service):
+    args = ("-i", "one.com", "-mode", "U", "--providers", "wayback", arg)
+    config = waymore.config(**NOTIFICATIONS)
+
+    _, errors = waymore.run(*args, config=config)
+    assert "Failed to send notification" not in errors
+
+    waymore.respond(lambda url: FakeResponse('{"message": "Unknown Webhook"}', status=404))
+    _, errors = waymore.run(*args, config=config)
+    assert f"Failed to send notification to {service} - 404" in errors
+    assert "Unknown Webhook" in errors
+    assert "-secret" not in errors
+
+
+@pytest.mark.parametrize("arg, text", [("-nd", "content"), ("-nt", "text")])
+def test_notifications_are_sent_if_the_input_is_piped(waymore, arg, text):
+    args = ("-mode", "U", "--providers", "wayback", arg)
+    waymore.run(*args, stdin="one.com\n", config=waymore.config(**NOTIFICATIONS))
+
+    message = waymore.options[waymore.requested[-1]]["json"][text]
+    assert message == "waymore has finished for `-i <stdin> -mode U` ! 🤘"
