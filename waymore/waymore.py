@@ -2869,6 +2869,125 @@ def isExcluded(filterValues, value):
     return regex is not None and regex.search(value) is not None
 
 
+def matchPattern(matchValues):
+    """
+    Build a regex pattern to match any of the comma separated values of MATCH_MIME, MATCH_CODE or FILTER_KEYWORDS
+    """
+    return re.escape(matchValues).replace(",", "|")
+
+
+def isInputHost(url):
+    """
+    Check the host of a link is the input domain, or one of its sub domains. Some sources can return links for other domains
+    """
+    tldExtract = tldextract.extract(url)
+    subDomain = tldExtract.subdomain
+    if subDomain != "":
+        subDomain = subDomain + "."
+    hostname = subDomain + tldExtract.domain + "." + tldExtract.suffix
+    return (
+        re.search(r"(^|\.)" + re.escape(argsInputHostname) + "$", hostname, flags=re.IGNORECASE)
+        is not None
+    )
+
+
+def passesFilters(url, httpCode=None, mimeType=""):
+    """
+    Check if a link should be included, based on the filters in config.yml and the arguments passed.
+    The HTTP code and MIME type are only checked if they are passed, because not all sources return them
+    """
+    # If the user requested -n / --no-subs then don't include it if it has a sub domain (www. will not be classed as a sub domain)
+    if args.no_subs:
+        noSubs = r"^[A-Za-z]*\:\/\/(www\.)?" + re.escape(argsInputHostname)
+        if re.search(noSubs, url, flags=re.IGNORECASE) is None:
+            return False
+
+    # If the user requested -f / --filter-responses-only then nothing else is checked
+    if args.filter_responses_only:
+        return True
+
+    # Compare the HTTP code against the Code exclusions and matches
+    if httpCode is not None:
+        if MATCH_CODE != "":
+            if re.search(matchPattern(MATCH_CODE), httpCode, flags=re.IGNORECASE) is None:
+                return False
+        elif isExcluded(FILTER_CODE, httpCode):
+            return False
+
+    # Compare the MIME type against the MIME exclusions and matches
+    if mimeType != "":
+        if MATCH_MIME != "":
+            if re.search(matchPattern(MATCH_MIME), mimeType, flags=re.IGNORECASE) is None:
+                return False
+        elif isExcluded(FILTER_MIME, mimeType):
+            return False
+
+    # Check the URL exclusions
+    if isExcluded(FILTER_URL, url):
+        return False
+
+    # Check the keywords if -ko argument passed
+    if args.keywords_only:
+        keywords = args.keywords_only
+        if keywords == "#CONFIG":
+            keywords = matchPattern(FILTER_KEYWORDS)
+        return re.search(keywords, url, flags=re.IGNORECASE) is not None
+
+    return True
+
+
+def waybackFilters():
+    """
+    Get the MIME type, status code and keywords filters for a request to the Wayback CDX API
+    """
+    if MATCH_MIME.strip() != "":
+        filterMIME = "&filter=mimetype:" + matchPattern(MATCH_MIME)
+    else:
+        filterMIME = "&filter=!mimetype:warc/revisit"
+        if excludePattern(FILTER_MIME) != "":
+            filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
+
+    filterCode = ""
+    if MATCH_CODE.strip() != "":
+        filterCode = "&filter=statuscode:" + matchPattern(MATCH_CODE)
+    elif excludePattern(FILTER_CODE) != "":
+        filterCode = "&filter=!statuscode:" + excludePattern(FILTER_CODE)
+
+    return filterMIME + filterCode + keywordsFilter("original")
+
+
+def commonCrawlFilters():
+    """
+    Get the MIME type, status code and keywords filters for a request to the Common Crawl API
+    """
+    if MATCH_MIME.strip() != "":
+        filterMIME = "&filter=~mime:(" + matchPattern(MATCH_MIME) + ")"
+    else:
+        filterMIME = "&filter=!~mime:(warc/revisit"
+        if excludePattern(FILTER_MIME) != "":
+            filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
+        filterMIME = filterMIME + ")"
+
+    filterCode = ""
+    if MATCH_CODE.strip() != "":
+        filterCode = "&filter=~status:(" + matchPattern(MATCH_CODE) + ")"
+    elif excludePattern(FILTER_CODE) != "":
+        filterCode = "&filter=!~status:(" + excludePattern(FILTER_CODE) + ")"
+
+    return filterMIME + filterCode + keywordsFilter("~url")
+
+
+def keywordsFilter(filterField):
+    """
+    Get the filter for a CDX API request if the -ko argument was passed
+    """
+    if not args.keywords_only:
+        return ""
+    if args.keywords_only == "#CONFIG":
+        return cdxKeywordsFilter(matchPattern(FILTER_KEYWORDS), filterField)
+    return cdxKeywordsFilter(args.keywords_only, filterField)
+
+
 def cdxKeywordsFilter(pattern, filterField="original"):
     """
     Build a filter=original:... string for use in the Wayback CDX API.
@@ -3073,100 +3192,47 @@ def processAlienVaultPage(url):
 
                 # If a URL was found
                 if foundUrl != "":
-                    # If filters are not required and subs are wanted then just add the URL to the list
-                    if args.filter_responses_only and not args.no_subs:
-                        linkCountAlienVault = linkCountAlienVault + 1
-                        linksFoundAdd(foundUrl)
-                    else:
-                        addLink = True
+                    # Get the HTTP code. Note we can't check the MIME filter because it is not returned by Alien Vault API
+                    try:
+                        httpCode = str(urlSection["httpcode"])
+                    except Exception:
+                        httpCode = "UNKNOWN"
+                    addLink = passesFilters(foundUrl, httpCode)
 
-                        # If the user requested -n / --no-subs then we don't want to add it if it has a sub domain (www. will not be classed as a sub domain)
-                        if args.no_subs:
-                            match = re.search(
-                                r"\:\/\/(www\.)?" + re.escape(argsInput),
-                                foundUrl,
-                                flags=re.IGNORECASE,
-                            )
-                            if match is None:
-                                addLink = False
+                    # Check date is in range if required
+                    if not args.filter_responses_only and (
+                        args.from_date is not None or args.to_date is not None
+                    ):
+                        try:
+                            urlDateStr = urlSection["date"]
 
-                        # If the user didn't requested -f / --filter-responses-only then check http code
-                        # Note we can't check MIME filter because it is not returned by Alien Vault API
-                        if addLink and not args.filter_responses_only:
-                            # Get the HTTP code
-                            try:
-                                httpCode = str(urlSection["httpcode"])
-                            except Exception:
-                                httpCode = "UNKNOWN"
+                            # Remove fractional seconds if present
+                            urlDateStr = urlDateStr.split(".")[0]
 
-                            # Compare the HTTP code gainst the Code exclusions and matches
-                            if MATCH_CODE != "":
-                                match = re.search(
-                                    r"(" + re.escape(MATCH_CODE).replace(",", "|") + ")",
-                                    httpCode,
-                                    flags=re.IGNORECASE,
+                            urlDate = datetime.strptime(urlDateStr, "%Y-%m-%dT%H:%M:%S")
+
+                            # If from date passed, check
+                            if args.from_date is not None:
+                                fromDate = parseDateArg(args.from_date)
+                                if urlDate < fromDate:
+                                    addLink = False
+                            # If to date passed, check
+                            if args.to_date is not None:
+                                toDate = parseDateArg(args.to_date)
+                                if urlDate >= toDate:
+                                    addLink = False
+                        except Exception as e:
+                            if verbose():
+                                writerr(
+                                    colored(
+                                        "ERROR processLAlienVaultPage date check: " + str(e),
+                                        "red",
+                                    )
                                 )
-                                if match is None:
-                                    addLink = False
-                            else:
-                                if isExcluded(FILTER_CODE, httpCode):
-                                    addLink = False
 
-                            # Check the URL exclusions
-                            if addLink:
-                                if isExcluded(FILTER_URL, foundUrl):
-                                    addLink = False
-
-                            # Set keywords filter if -ko argument passed
-                            if addLink and args.keywords_only:
-                                if args.keywords_only == "#CONFIG":
-                                    match = re.search(
-                                        r"(" + re.escape(FILTER_KEYWORDS).replace(",", "|") + ")",
-                                        foundUrl,
-                                        flags=re.IGNORECASE,
-                                    )
-                                else:
-                                    match = re.search(
-                                        r"(" + args.keywords_only + ")",
-                                        foundUrl,
-                                        flags=re.IGNORECASE,
-                                    )
-                                if match is None:
-                                    addLink = False
-
-                            # Check date is in range if required
-                            if args.from_date is not None or args.to_date is not None:
-                                try:
-                                    urlDateStr = urlSection["date"]
-
-                                    # Remove fractional seconds if present
-                                    urlDateStr = urlDateStr.split(".")[0]
-
-                                    urlDate = datetime.strptime(urlDateStr, "%Y-%m-%dT%H:%M:%S")
-
-                                    # If from date passed, check
-                                    if args.from_date is not None:
-                                        fromDate = parseDateArg(args.from_date)
-                                        if urlDate < fromDate:
-                                            addLink = False
-                                    # If to date passed, check
-                                    if args.to_date is not None:
-                                        toDate = parseDateArg(args.to_date)
-                                        if urlDate >= toDate:
-                                            addLink = False
-                                except Exception as e:
-                                    if verbose():
-                                        writerr(
-                                            colored(
-                                                "ERROR processLAlienVaultPage date check: "
-                                                + str(e),
-                                                "red",
-                                            )
-                                        )
-
-                        # Add link if it passed filters
-                        if addLink:
-                            linksFoundAdd(foundUrl, linksFoundAlienVault)
+                    # Add link if it passed filters
+                    if addLink:
+                        linksFoundAdd(foundUrl, linksFoundAlienVault)
         else:
             pass
     except Exception as e:
@@ -3349,91 +3415,20 @@ def processURLScanUrl(url, httpCode, mimeType, urlscanID=""):
             if unquote(argsInput) not in unquote(url):
                 addLink = False
 
-        # If filters are required then test them
-        if addLink and not args.filter_responses_only:
+        # Check the filters
+        if addLink:
+            addLink = passesFilters(url, httpCode, mimeType)
 
-            # If the user requested -n / --no-subs then we don't want to add it if it has a sub domain (www. will not be classed as a sub domain)
-            if args.no_subs:
-                match = re.search(
-                    r"^[A-za-z]*\:\/\/(www\.)?" + re.escape(argsInputHostname),
-                    url,
-                    flags=re.IGNORECASE,
-                )
-                if match is None:
-                    addLink = False
-
-            # If the user didn't requested -f / --filter-responses-only then check http code
-            if addLink and not args.filter_responses_only:
-
-                # Compare the HTTP code against the Code exclusions and matches
-                if MATCH_CODE != "":
-                    match = re.search(
-                        r"(" + re.escape(MATCH_CODE).replace(",", "|") + ")",
-                        httpCode,
-                        flags=re.IGNORECASE,
-                    )
-                    if match is None:
-                        addLink = False
-                else:
-                    if isExcluded(FILTER_CODE, httpCode):
-                        addLink = False
-
-                # Check the URL exclusions
-                if addLink:
-                    if isExcluded(FILTER_URL, url):
-                        addLink = False
-
-                # Set keywords filter if -ko argument passed
-                if addLink and args.keywords_only:
-                    if args.keywords_only == "#CONFIG":
-                        match = re.search(
-                            r"(" + re.escape(FILTER_KEYWORDS).replace(",", "|") + ")",
-                            url,
-                            flags=re.IGNORECASE,
-                        )
-                    else:
-                        match = re.search(r"(" + args.keywords_only + ")", url, flags=re.IGNORECASE)
-                    if match is None:
-                        addLink = False
-
-                # Check the MIME exclusions
-                if mimeType != "":
-                    if MATCH_MIME != "":
-                        match = re.search(
-                            r"(" + re.escape(MATCH_MIME).replace(",", "|") + ")",
-                            mimeType,
-                            flags=re.IGNORECASE,
-                        )
-                        if match is None:
-                            addLink = False
-                    else:
-                        if isExcluded(FILTER_MIME, mimeType):
-                            addLink = False
-
-                # Add MIME Types if --verbose option was selected
-                if verbose():
-                    if mimeType.strip() != "":
-                        with links_lock:
-                            if linkMimes is not None:
-                                linkMimes.add(mimeType)
+        # Add MIME Types if --verbose option was selected
+        if verbose() and not args.filter_responses_only and mimeType.strip() != "":
+            with links_lock:
+                if linkMimes is not None:
+                    linkMimes.add(mimeType)
 
         # Add link if it passed filters
         if addLink:
-            # Just get the hostname of the url
-            tldExtract = tldextract.extract(url)
-            subDomain = tldExtract.subdomain
-            if subDomain != "":
-                subDomain = subDomain + "."
-            domainOnly = subDomain + tldExtract.domain + "." + tldExtract.suffix
-
             # URLScan might return URLs that aren't for the domain passed so we need to check for those and not process them
-            # Check the URL
-            match = re.search(
-                r"(^|\.)" + re.escape(argsInputHostname) + "$",
-                domainOnly,
-                flags=re.IGNORECASE,
-            )
-            if match is not None:
+            if isInputHost(url):
                 if args.mode in ("U", "B"):
                     # Ensure linksFoundURLScan is initialized (can be None during concurrent execution)
                     if linksFoundURLScan is None:
@@ -4908,29 +4903,8 @@ def getWaybackUrls():
         stopSourceWayback = False
         linksFoundWayback = set()
 
-        if MATCH_MIME != "":
-            filterMIME = "&filter=mimetype:" + re.escape(MATCH_MIME).replace(",", "|")
-        else:
-            filterMIME = "&filter=!mimetype:warc/revisit"
-            if excludePattern(FILTER_MIME) != "":
-                filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
         # If there any \+ in the MIME types, e.g. image/svg\+xml (the backslash is because it was previosuly escaped), then replace the \+ with a . otherwise the wayback API does not recognise it
-        filterMIME = filterMIME.replace("\\+", ".")
-
-        if MATCH_CODE != "":
-            filterCode = "&filter=statuscode:" + re.escape(MATCH_CODE).replace(",", "|")
-        elif excludePattern(FILTER_CODE) != "":
-            filterCode = "&filter=!statuscode:" + excludePattern(FILTER_CODE)
-        else:
-            filterCode = ""
-
-        # Set keywords filter if -ko argument passed
-        filterKeywords = ""
-        if args.keywords_only:
-            if args.keywords_only == "#CONFIG":
-                filterKeywords = cdxKeywordsFilter(re.escape(FILTER_KEYWORDS).replace(",", "|"))
-            else:
-                filterKeywords = cdxKeywordsFilter(args.keywords_only)
+        filters = waybackFilters().replace("\\+", ".")
 
         # Add the date filters if they were passed
         if args.from_date is None:
@@ -4954,9 +4928,7 @@ def getWaybackUrls():
                 WAYBACK_URL.replace("{DOMAIN}", subs + quote(argsInput) + path).replace(
                     "{COLLAPSE}", ""
                 )
-                + filterMIME
-                + filterCode
-                + filterKeywords
+                + filters
                 + filterFrom
                 + filterTo
                 + "&page="
@@ -5172,47 +5144,12 @@ def processCommonCrawlCollection(cdxApiUrl):
         getMemory()
 
         if not stopSourceCommonCrawl:
-            # Set mime content type filter
-            if MATCH_MIME.strip() != "":
-                filterMIME = "&filter=~mime:("
-                filterMIME = filterMIME + re.escape(MATCH_MIME).replace(",", "|")
-            else:
-                filterMIME = "&filter=!~mime:(warc/revisit"
-                if excludePattern(FILTER_MIME) != "":
-                    filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
-            filterMIME = filterMIME + ")"
-
-            # Set status code filter
-            filterCode = ""
-            if MATCH_CODE.strip() != "":
-                filterCode = "&filter=~status:(" + re.escape(MATCH_CODE).replace(",", "|") + ")"
-            elif excludePattern(FILTER_CODE) != "":
-                filterCode = "&filter=!~status:(" + excludePattern(FILTER_CODE) + ")"
-
-            # Set keywords filter if -ko argument passed
-            filterKeywords = ""
-            if args.keywords_only:
-                if args.keywords_only == "#CONFIG":
-                    filterKeywords = cdxKeywordsFilter(
-                        re.escape(FILTER_KEYWORDS).replace(",", "|"), "~url"
-                    )
-                else:
-                    filterKeywords = cdxKeywordsFilter(args.keywords_only, "~url")
-
             commonCrawlUrl = cdxApiUrl + "?output=json&fl=timestamp,url,mime,status,digest&url="
 
             if args.filter_responses_only:
                 url = commonCrawlUrl + subs + quote(argsInput) + path
             else:
-                url = (
-                    commonCrawlUrl
-                    + subs
-                    + quote(argsInput)
-                    + path
-                    + filterMIME
-                    + filterCode
-                    + filterKeywords
-                )
+                url = commonCrawlUrl + subs + quote(argsInput) + path + commonCrawlFilters()
 
             try:
                 # Choose a random user agent string to use for any requests
@@ -5556,33 +5493,6 @@ def getCommonCrawlUrls():
         stopSourceCommonCrawl = False
         linksFoundCommonCrawl = set()
 
-        # Set mime content type filter
-        if MATCH_MIME.strip() != "":
-            filterMIME = "&filter=~mime:("
-            filterMIME = filterMIME + re.escape(MATCH_MIME).replace(",", "|")
-        else:
-            filterMIME = "&filter=!~mime:(warc/revisit"
-            if excludePattern(FILTER_MIME) != "":
-                filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
-        filterMIME = filterMIME + ")"
-
-        # Set status code filter
-        filterCode = ""
-        if MATCH_CODE.strip() != "":
-            filterCode = "&filter=~status:(" + re.escape(MATCH_CODE).replace(",", "|") + ")"
-        elif excludePattern(FILTER_CODE) != "":
-            filterCode = "&filter=!~status:(" + excludePattern(FILTER_CODE) + ")"
-
-        # Set keywords filter if -ko argument passed (for verbose display)
-        filterKeywords = ""
-        if args.keywords_only:
-            if args.keywords_only == "#CONFIG":
-                filterKeywords = cdxKeywordsFilter(
-                    re.escape(FILTER_KEYWORDS).replace(",", "|"), "~url"
-                )
-            else:
-                filterKeywords = cdxKeywordsFilter(args.keywords_only, "~url")
-
         if verbose():
             if args.filter_responses_only:
                 url = (
@@ -5597,9 +5507,7 @@ def getCommonCrawlUrls():
                     + subs
                     + quote(argsInput)
                     + path
-                    + filterMIME
-                    + filterCode
-                    + filterKeywords
+                    + commonCrawlFilters()
                 )
             write(
                 colored(
@@ -5680,66 +5588,19 @@ def processVirusTotalUrl(url):
     """
     global argsInput, argsInputHostname, linkCountVirusTotal, linksFoundVirusTotal
 
-    addLink = True
-
     # If the url passed doesn't have a scheme, prefix with http://
     match = re.search(r"^[A-za-z]*\:\/\/", url, flags=re.IGNORECASE)
     if match is None:
         url = "http://" + url
 
     try:
-        # If filters are required then test them
-        if not args.filter_responses_only:
-
-            # If the user requested -n / --no-subs then we don't want to add it if it has a sub domain (www. will not be classed as a sub domain)
-            if args.no_subs:
-                match = re.search(
-                    r"^[A-za-z]*\:\/\/(www\.)?" + re.escape(argsInputHostname),
-                    url,
-                    flags=re.IGNORECASE,
-                )
-                if match is None:
-                    addLink = False
-
-            # If the user didn't requested -f / --filter-responses-only then check http code
-            # Note we can't check MIME filter because it is not returned by VirusTotal API
-            if addLink and not args.filter_responses_only:
-
-                # Check the URL exclusions
-                if addLink:
-                    if isExcluded(FILTER_URL, url):
-                        addLink = False
-
-                # Set keywords filter if -ko argument passed
-                if addLink and args.keywords_only:
-                    if args.keywords_only == "#CONFIG":
-                        match = re.search(
-                            r"(" + re.escape(FILTER_KEYWORDS).replace(",", "|") + ")",
-                            url,
-                            flags=re.IGNORECASE,
-                        )
-                    else:
-                        match = re.search(r"(" + args.keywords_only + ")", url, flags=re.IGNORECASE)
-                    if match is None:
-                        addLink = False
+        # Check the filters. Note we can't check the HTTP code or MIME type because they are not returned
+        addLink = passesFilters(url)
 
         # Add link if it passed filters
         if addLink:
-            # Just get the hostname of the url
-            tldExtract = tldextract.extract(url)
-            subDomain = tldExtract.subdomain
-            if subDomain != "":
-                subDomain = subDomain + "."
-            domainOnly = subDomain + tldExtract.domain + "." + tldExtract.suffix
-
             # VirusTotal might return URLs that aren't for the domain passed so we need to check for those and not process them
-            # Check the URL
-            match = re.search(
-                r"(^|\.)" + re.escape(argsInputHostname) + "$",
-                domainOnly,
-                flags=re.IGNORECASE,
-            )
-            if match is not None:
+            if isInputHost(url):
                 linksFoundAdd(url, linksFoundVirusTotal)
 
     except Exception as e:
@@ -5904,48 +5765,14 @@ def processIntelxUrl(url):
     """
     global argsInput, argsInputHostname, linkCountIntelx, linksFoundIntelx
 
-    addLink = True
-
     # If the url passed doesn't have a scheme, prefix with http://
     match = re.search(r"^[A-za-z]*\:\/\/", url, flags=re.IGNORECASE)
     if match is None:
         url = "http://" + url
 
     try:
-        # If filters are required then test them
-        if not args.filter_responses_only:
-
-            # If the user requested -n / --no-subs then we don't want to add it if it has a sub domain (www. will not be classed as a sub domain)
-            if args.no_subs:
-                match = re.search(
-                    r"^[A-za-z]*\:\/\/(www\.)?" + re.escape(argsInputHostname),
-                    url,
-                    flags=re.IGNORECASE,
-                )
-                if match is None:
-                    addLink = False
-
-            # If the user didn't requested -f / --filter-responses-only then check http code
-            # Note we can't check MIME filter because it is not returned by VirusTotal API
-            if addLink and not args.filter_responses_only:
-
-                # Check the URL exclusions
-                if addLink:
-                    if isExcluded(FILTER_URL, url):
-                        addLink = False
-
-                # Set keywords filter if -ko argument passed
-                if addLink and args.keywords_only:
-                    if args.keywords_only == "#CONFIG":
-                        match = re.search(
-                            r"(" + re.escape(FILTER_KEYWORDS).replace(",", "|") + ")",
-                            url,
-                            flags=re.IGNORECASE,
-                        )
-                    else:
-                        match = re.search(r"(" + args.keywords_only + ")", url, flags=re.IGNORECASE)
-                    if match is None:
-                        addLink = False
+        # Check the filters. Note we can't check the HTTP code or MIME type because they are not returned
+        addLink = passesFilters(url)
 
         # Add link if it passed filters
         if addLink:
@@ -6245,57 +6072,14 @@ def processGhostArchiveUrl(url, ghostArchiveID=""):
             if unquote(argsInput) not in unquote(url):
                 addLink = False
 
-        # If filters are required then test them
-        if addLink and not args.filter_responses_only:
-
-            # If the user requested -n / --no-subs then we don't want to add it if it has a sub domain (www. will not be classed as a sub domain)
-            if args.no_subs:
-                match = re.search(
-                    r"^[A-za-z]*\:\/\/(www\.)?" + re.escape(argsInputHostname),
-                    url,
-                    flags=re.IGNORECASE,
-                )
-                if match is None:
-                    addLink = False
-
-            # If the user didn't requested -f / --filter-responses-only then check http code
-            if addLink and not args.filter_responses_only:
-
-                # Check the URL exclusions
-                if addLink:
-                    if isExcluded(FILTER_URL, url):
-                        addLink = False
-
-                # Set keywords filter if -ko argument passed
-                if addLink and args.keywords_only:
-                    if args.keywords_only == "#CONFIG":
-                        match = re.search(
-                            r"(" + re.escape(FILTER_KEYWORDS).replace(",", "|") + ")",
-                            url,
-                            flags=re.IGNORECASE,
-                        )
-                    else:
-                        match = re.search(r"(" + args.keywords_only + ")", url, flags=re.IGNORECASE)
-                    if match is None:
-                        addLink = False
+        # Check the filters. Note we can't check the HTTP code or MIME type because they are not returned
+        if addLink:
+            addLink = passesFilters(url)
 
         # Add link if it passed filters
         if addLink:
-            # Just get the hostname of the url
-            tldExtract = tldextract.extract(url)
-            subDomain = tldExtract.subdomain
-            if subDomain != "":
-                subDomain = subDomain + "."
-            domainOnly = subDomain + tldExtract.domain + "." + tldExtract.suffix
-
             # GhostArchive might return URLs that aren't for the domain passed so we need to check for those and not process them
-            # Check the URL
-            match = re.search(
-                r"(^|\.)" + re.escape(argsInputHostname) + "$",
-                domainOnly,
-                flags=re.IGNORECASE,
-            )
-            if match is not None:
+            if isInputHost(url):
                 if args.mode in ("U", "B"):
                     linksFoundAdd(url, linksFoundGhostArchive)
                 # If Response mode is requested then add the DOM ID to try later, for the number of responses wanted
@@ -7140,32 +6924,8 @@ def processResponsesWayback():
             else:
                 filterTo = "&to=" + str(args.to_date)
 
-            # Set keywords filter if -ko argument passed
-            filterKeywords = ""
-            if args.keywords_only:
-                if args.keywords_only == "#CONFIG":
-                    filterKeywords = cdxKeywordsFilter(re.escape(FILTER_KEYWORDS).replace(",", "|"))
-                else:
-                    filterKeywords = cdxKeywordsFilter(args.keywords_only)
-
             # Get the list again with filters and include timestamp
             linksFound = set()
-
-            # Set mime content type filter
-            filterMIME = ""
-            if MATCH_MIME.strip() != "":
-                filterMIME = "&filter=mimetype:" + re.escape(MATCH_MIME).replace(",", "|")
-            else:
-                filterMIME = "&filter=!mimetype:warc/revisit"
-                if excludePattern(FILTER_MIME) != "":
-                    filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
-
-            # Set status code filter
-            filterCode = ""
-            if MATCH_CODE.strip() != "":
-                filterCode = "&filter=statuscode:" + re.escape(MATCH_CODE).replace(",", "|")
-            elif excludePattern(FILTER_CODE) != "":
-                filterCode = "&filter=!statuscode:" + excludePattern(FILTER_CODE)
 
             # Set the collapse parameter value in the archive.org URL. From the Wayback API docs:
             # "A new form of filtering is the option to 'collapse' results based on a field, or a substring of a field.
@@ -7184,12 +6944,10 @@ def processResponsesWayback():
                 WAYBACK_URL.replace("{DOMAIN}", subs + quote(argsInput) + path).replace(
                     "{COLLAPSE}", collapse
                 )
-                + filterMIME
-                + filterCode
+                + waybackFilters()
                 + filterLimit
                 + filterFrom
                 + filterTo
-                + filterKeywords
             )
 
             if verbose():

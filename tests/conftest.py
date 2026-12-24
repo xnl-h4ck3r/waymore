@@ -48,6 +48,7 @@ class WaymoreRunner:
         self.home = home
         self.requested = []  # Every URL requested, apart from the check for the latest version
         self.headers = {}  # The headers sent for each URL
+        self.options = {}  # All arguments passed for each URL, e.g. timeout
         self._monkeypatch = monkeypatch
         self._capsys = capsys
         self.respond(lambda url: FakeResponse())
@@ -68,10 +69,11 @@ class WaymoreRunner:
                     return FakeResponse()
                 runner.requested.append(url)
                 runner.headers[url] = kwargs.get("headers", {})
+                runner.options[url] = kwargs
                 return handler(url)
 
             def post(self, url, **kwargs):
-                return self.get(url)
+                return self.get(url, **kwargs)
 
         self._monkeypatch.setattr(self.module, "TimeoutSession", FakeSession)
 
