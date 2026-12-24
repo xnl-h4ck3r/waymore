@@ -82,3 +82,18 @@ def test_negative_limit_gets_the_last_urlscan_page(waymore):
     waymore.run("-i", "one.com", "-mode", "R", "--providers", "urlscan", "-l", "-1")
 
     assert [url for url in waymore.requested if "/dom/" in url] == ["https://urlscan.io/dom/id1"]
+
+
+@pytest.mark.parametrize("limit, expected", [("2", 2), ("0", 5)])
+def test_limit_requests_for_ghostarchive(waymore, limit, expected):
+    def respond(url):
+        page = int(url.split("page=")[1])
+        return FakeResponse(
+            f'<a href="/archive/{page}">https://one.com/{page}</a>'
+            + ("Next Page" if page < 4 else "")
+        )
+
+    waymore.respond(respond)
+    waymore.run("-i", "one.com", "-mode", "U", "--providers", "ghostarchive", "-lr", limit)
+
+    assert len(waymore.requested) == expected

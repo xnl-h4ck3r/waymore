@@ -6028,6 +6028,10 @@ def getGhostArchiveUrls():
 
             pageNum += 1
 
+            # If the argument to limit the requests was passed and the limit has been reached, then stop
+            if args.limit_requests != 0 and pageNum >= args.limit_requests:
+                break
+
         if not args.check_only:
             # Count links based on mode - in R mode, count response links; in U/B mode, count URL links
             if args.mode == "R":
