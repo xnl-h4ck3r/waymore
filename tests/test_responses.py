@@ -4,6 +4,7 @@ import json
 import threading
 import time
 
+import pytest
 from conftest import FakeResponse
 
 
@@ -116,6 +117,54 @@ def test_urlscan_api_key_is_sent_when_downloading_responses(waymore):
     waymore.run("-i", "one.com", "-mode", "R", "--providers", "urlscan", config=config)
 
     assert waymore.headers["https://urlscan.io/dom/id0"]["API-Key"] == "urlscan-key"
+
+
+def test_urlscan_api_key_is_kept_if_the_search_is_rate_limited(waymore):
+    def respond(url):
+        if "search_after" in url:
+            return FakeResponse('{"results": []}')
+        if "urlscan.io/api" in url:
+            if waymore.headers[url].get("API-Key"):
+                return FakeResponse("Rate limit exceeded", status=429)
+            return urlscan_results("https://one.com/page")
+        return FakeResponse("<html></html>")
+
+    waymore.respond(respond)
+    config = waymore.config(URLSCAN_API_KEY="urlscan-key")
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", "urlscan", config=config)
+
+    assert waymore.headers["https://urlscan.io/dom/id0"]["API-Key"] == "urlscan-key"
+
+
+@pytest.mark.parametrize("key", ["", '""'])
+@pytest.mark.parametrize("mode", ["U", "R", "B"])
+def test_warning_is_shown_once_without_a_urlscan_api_key(waymore, mode, key):
+    def respond(url):
+        if "search_after" in url:
+            return FakeResponse('{"results": []}')
+        if "urlscan.io/api" in url:
+            domain = url.split("domain:")[1].split("&")[0]
+            return urlscan_results(f"https://{domain}/page")
+        return FakeResponse('{"warning": "You\'re not logged in!"}', status=403)
+
+    waymore.respond(respond)
+    inputs = waymore.input_file("one.com", "two.com")
+    args = ("-i", inputs, "-mode", mode, "--providers", "urlscan")
+    output, errors = waymore.run(*args, config=waymore.config(URLSCAN_API_KEY=key))
+
+    assert errors.count("MISSING OUT") == 1
+    assert "MISSING OUT" not in output  # It must not be piped to other programs
+    assert ("NO archived responses" in errors) == (mode != "U")
+    # The reason is given for each input that responses could not be downloaded for
+    assert errors.count("without a valid API key") == (0 if mode == "U" else 2)
+
+
+@pytest.mark.parametrize("provider, key", [("urlscan", "urlscan-key"), ("wayback", "")])
+def test_no_warning_if_a_urlscan_api_key_is_not_needed(waymore, provider, key):
+    config = waymore.config(URLSCAN_API_KEY=key)
+    _, errors = waymore.run("-i", "one.com", "-mode", "B", "--providers", provider, config=config)
+
+    assert "MISSING OUT" not in errors
 
 
 def test_urlscan_errors_are_not_saved_as_responses(waymore):

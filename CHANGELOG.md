@@ -5,6 +5,8 @@
   - Changed
 
     - BUG FIX: Responses could not be downloaded from URLScan because it now requires you to be logged in. The `URLSCAN_API_KEY` from `config.yml` is now sent when downloading responses, not just when searching for links. NOTE: This means an API key is now required to get responses from URLScan.
+    - If there is no `URLSCAN_API_KEY` in `config.yml`, a clearer warning is shown (once per run) to explain what you are missing out on. It is also shown as the reason if responses can't be downloaded from URLScan. The README now says a key is HIGHLY recommended.
+    - BUG FIX: If the URLScan API key was rate limited when searching for links, it was not used again for that input. It is now still used to download the responses.
     - BUG FIX: If the Wayback Machine or URLScan returned an error (e.g. `429` when rate limited) when downloading a response, the error page was saved as if it was the archived response. These are now counted as failed. Archived pages that had an error status themselves are still saved.
     - BUG FIX: When a previous run to get archived responses was continued, some of the responses were never downloaded (typically 100 to 300 if stopped part way through 5000).
     - BUG FIX: When a file of inputs was used, the URLScan and GhostArchive responses for each input were also downloaded again for every input after it, and saved in the wrong directory.
@@ -17,7 +19,7 @@
     - BUG FIX: If the URL output file could not be opened, there was no error unless `-v` was passed, and the links found were lost. An error is now always shown, and the links are still piped to other programs.
     - BUG FIX: If Common Crawl returned an invalid `collinfo.json`, it was saved and used for 30 days, so no links could be retrieved from Common Crawl. An invalid file is no longer saved, and will be replaced if there already is one.
     - BUG FIX: An input path containing encoded characters, e.g. spaces, did not match any links from GhostArchive. Thanks to [shekel588](https://github.com/shekel588) for PR [#82](https://github.com/xnl-h4ck3r/waymore/pull/82). The same problem has also been fixed for URLScan.
-    - SECURITY: API keys, tokens and webhooks are now hidden in error messages. The VirusTotal API key, Telegram bot token and Discord webhook could previously be shown if a request failed.
+    - SECURITY: API keys, tokens and webhooks are now hidden in error messages. The VirusTotal API key, Telegram bot token and Discord webhook were previously be shown if a request failed.
     - Fixed the `SyntaxWarning: invalid escape sequence` warnings shown on Python 3.12 and later. Thanks to [MBK-fr](https://github.com/MBK-fr) for PR [#83](https://github.com/xnl-h4ck3r/waymore/pull/83).
     - Added tests for all of the bug fixes above.
 

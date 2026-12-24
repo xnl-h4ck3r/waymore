@@ -297,6 +297,7 @@ MATCH_CODE = ""
 FILTER_KEYWORDS = ""
 URLSCAN_API_KEY = ""
 VIRUSTOTAL_API_KEY = ""
+urlscanKeyWarningShown = False
 CONTINUE_RESPONSES_IF_PIPED = True
 WEBHOOK_DISCORD = ""
 TELEGRAM_BOT_TOKEN = ""
@@ -967,7 +968,7 @@ def showOptions():
             write(
                 colored("URLScan API Key:", "magenta")
                 + colored(
-                    " {none} - You can get a FREE or paid API Key at https://urlscan.io/user/signup which will let you get more back, and quicker.",
+                    " {none} - It is HIGHLY recommended you get a FREE or paid API Key at https://urlscan.io/user/signup. It is required to download responses, and will let you get more links back, and quicker.",
                     "white",
                 )
             )
@@ -1308,6 +1309,30 @@ def showOptions():
         writerr(colored("ERROR showOptions: " + str(e), "red"))
 
 
+def warnIfNoURLScanKey():
+    """
+    If there is no URLScan API key, warn the user what they are missing out on. This is only shown once, even if there are many inputs
+    """
+    global urlscanKeyWarningShown
+    if URLSCAN_API_KEY != "" or args.xus or urlscanKeyWarningShown:
+        return
+    urlscanKeyWarningShown = True
+
+    missing = "you will get links slower, and may get fewer of them"
+    if args.mode == "R":
+        missing = "NO archived responses can be downloaded from URLScan"
+    elif args.mode == "B":
+        missing = "NO archived responses can be downloaded from URLScan, and " + missing
+    writerr(
+        colored(
+            "WARNING: You are MISSING OUT because there is no URLSCAN_API_KEY in config.yml! Without one, "
+            + missing
+            + ". It is HIGHLY recommended you get a FREE API key at https://urlscan.io/user/signup",
+            "yellow",
+        )
+    )
+
+
 def getConfig():
     """
     Try to get the values from the config file, otherwise use the defaults
@@ -1475,13 +1500,6 @@ SOURCE_IP:
             try:
                 URLSCAN_API_KEY = config.get("URLSCAN_API_KEY")
                 if str(URLSCAN_API_KEY) == "None":
-                    if not args.xus:
-                        writerr(
-                            colored(
-                                'No value for "URLSCAN_API_KEY" in config.yml - consider adding (you can get a FREE api key at urlscan.io)',
-                                "yellow",
-                            )
-                        )
                     URLSCAN_API_KEY = ""
             except Exception:
                 writerr(
@@ -4227,6 +4245,7 @@ def getURLScanUrls():
         linksFoundURLScan = set()
         totalUrls = 0
         checkResponse = True
+        apiKey = URLSCAN_API_KEY
 
         # Set the URL to just the hostname
         url = URLSCAN_URL.replace("{DOMAIN}", quote(argsInputHostname))
@@ -4281,7 +4300,7 @@ def getURLScanUrls():
             session.mount("https://", HTTP_ADAPTER)
             session.mount("http://", HTTP_ADAPTER)
             # Pass the API-Key header too. This can change the max endpoints per page, depending on URLScan subscription
-            resp = session.get(url, headers={"User-Agent": userAgent, "API-Key": URLSCAN_API_KEY})
+            resp = session.get(url, headers={"User-Agent": userAgent, "API-Key": apiKey})
             requestsMade = requestsMade + 1
         except Exception as e:
             write(
@@ -4317,7 +4336,7 @@ def getURLScanUrls():
                             url,
                             headers={
                                 "User-Agent": userAgent,
-                                "API-Key": URLSCAN_API_KEY,
+                                "API-Key": apiKey,
                             },
                         )
                         requestsMade = requestsMade + 1
@@ -4332,7 +4351,7 @@ def getURLScanUrls():
 
         # If the rate limit was reached or if a 401 (which likely means the API key isn't valid), try without API key
         if resp.status_code in (401, 429):
-            if URLSCAN_API_KEY != "":
+            if apiKey != "":
                 try:
                     if resp.status_code == 429:
                         writerr(
@@ -4348,8 +4367,9 @@ def getURLScanUrls():
                                 "red",
                             )
                         )
-                    # Set key to blank for further requests
-                    URLSCAN_API_KEY = ""
+                        URLSCAN_API_KEY = ""
+                    # Don't use the key for further searches. If it was only rate limited, it is still needed to download responses
+                    apiKey = ""
                     session_no_key = TimeoutSession()
                     session_no_key.mount("https://", HTTP_ADAPTER)
                     session_no_key.mount("http://", HTTP_ADAPTER)
@@ -4516,7 +4536,7 @@ def getURLScanUrls():
                                     url + searchAfter,
                                     headers={
                                         "User-Agent": userAgent,
-                                        "API-Key": URLSCAN_API_KEY,
+                                        "API-Key": apiKey,
                                     },
                                 )
                                 requestsMade = requestsMade + 1
@@ -6964,7 +6984,7 @@ def processResponsesURLScan():
                                 + " empty responses) 🤘",
                                 "white",
                             )
-                            + colored(" (" + str(failureCount) + " not found)\n", "red")
+                            + colored(" (" + str(failureCount) + " failed)\n", "red")
                         )
                     else:
                         write(
@@ -6979,7 +6999,7 @@ def processResponsesURLScan():
                                 + " empty responses) 🤘",
                                 "white",
                             )
-                            + colored(" (" + str(failureCount) + " not found)\n", "red")
+                            + colored(" (" + str(failureCount) + " failed)\n", "red")
                         )
                 else:
                     if verbose():
@@ -7012,6 +7032,14 @@ def processResponsesURLScan():
                                 "white",
                             )
                         )
+                # Without a key they will all have failed, so make sure the reason is clear
+                if failureCount > 0 and URLSCAN_API_KEY == "":
+                    writerr(
+                        colored(
+                            "URLScan - [ ERR ] Responses can't be downloaded from URLScan without a valid API key. Get a FREE one at https://urlscan.io/user/signup and add it to URLSCAN_API_KEY in config.yml\n",
+                            "red",
+                        )
+                    )
             except Exception as e:
                 if verbose():
                     writerr(colored("ERROR processResponsesURLScan 5: " + str(e), "red"))
@@ -8564,6 +8592,7 @@ def main():
 
             # Get the config settings from the config.yml file
             getConfig()
+            warnIfNoURLScanKey()
 
             if verbose() and not (args.stream and args.mode == "U"):
                 showOptions()
