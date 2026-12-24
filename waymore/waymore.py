@@ -4487,12 +4487,14 @@ def getURLScanUrls():
                             except Exception as e:
                                 writerr(
                                     colored(
-                                        "URLScan - [ ERR ] Unable to get links from urlscan.io: "
+                                        "URLScan - [ ERR ] Unable to get links from urlscan.io, so stopping. Links that have already been retrieved will be saved: "
                                         + str(e),
                                         "red",
                                     )
                                 )
-                                pass
+                                # Stop, otherwise the previous page would be processed and this one requested again, forever
+                                stopSourceURLScan = True
+                                break
 
                             # If the rate limit was reached
                             if resp.status_code == 429:
