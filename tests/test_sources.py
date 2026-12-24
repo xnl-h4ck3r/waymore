@@ -169,3 +169,34 @@ def test_wayback_error_responses_are_explained(waymore):
     waymore.respond(lambda url: FakeResponse("RobotAccess: Blocked Site Error", status=403))
     _, errors = waymore.run(*args)
     assert "they block the target site" in errors
+
+
+def test_common_crawl_links_are_kept_if_the_connection_drops(waymore):
+    class DroppedResponse(FakeResponse):
+        @property
+        def text(self):
+            raise requests.exceptions.ChunkedEncodingError("Connection broken")
+
+        def iter_lines(self):
+            for page in range(500):
+                yield json.dumps({"url": f"https://one.com/{page}", "mime": "x"}).encode()
+            raise requests.exceptions.ChunkedEncodingError("Connection broken")
+
+    waymore.respond(lambda url: DroppedResponse())
+    waymore.module.getCommonCrawlIndexes = lambda: {"https://index.commoncrawl.org/index"}
+    output, errors = waymore.run("-i", "one.com", "-mode", "U", "--providers", "commoncrawl")
+
+    assert len(output.split()) == 500
+    assert "saved 500 links before the error" in errors
+
+
+def test_common_crawl_only_shows_real_errors(waymore):
+    waymore.module.getCommonCrawlIndexes = lambda: {"https://index.commoncrawl.org/index"}
+    args = ("-i", "one.com", "-mode", "U", "--providers", "commoncrawl", "-v")
+
+    waymore.respond(lambda url: FakeResponse('{"message": "No Captures found"}', status=404))
+    assert "CommonCrawl - [" not in waymore.run(*args)[1]
+    waymore.respond(lambda url: FakeResponse("error", status=500))
+    assert "CommonCrawl - [ 500 ]" in waymore.run(*args)[1]
+    waymore.respond(lambda url: FakeResponse(""))
+    assert "gave an empty response" in waymore.run(*args)[1]

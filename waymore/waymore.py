@@ -4884,55 +4884,38 @@ def processCommonCrawlCollection(cdxApiUrl):
                 writerr(colored("CommonCrawl - [ ERR ] Error getting response - " + str(e), "red"))
                 resp = None
                 return
-            finally:
-                try:
-                    if resp is not None:
-                        # If a status other of 429, then stop processing Common Crawl
-                        if resp.status_code == 429:
-                            writerr(
-                                colored(
-                                    "CommonCrawl - [ 429 ] Rate limit reached, so stopping. Links that have already been retrieved will be saved.",
-                                    "red",
-                                )
-                            )
-                            stopSourceCommonCrawl = True
-                            return
-                        # If the response from commoncrawl.org says nothing was found...
-                        if resp.text.lower().find("no captures found") > 0:
-                            # Don't output any messages, just exit function
-                            return
-                        # If the response from commoncrawl.org is empty, then stop
-                        if resp.text == "":
-                            if verbose():
-                                writerr(
-                                    colored(
-                                        "CommonCrawl - [ ERR ] " + url + " gave an empty response.",
-                                        "red",
-                                    )
-                                )
-                            return
-                        # If a status other than 200, then stop
-                        if resp.status_code != 200:
-                            if verbose():
-                                writerr(
-                                    colored(
-                                        "CommonCrawl - [ "
-                                        + str(resp.status_code)
-                                        + " ] Error for "
-                                        + cdxApiUrl,
-                                        "red",
-                                    )
-                                )
-                            return
-                except Exception:
-                    pass
+
+            # If a status other of 429, then stop processing Common Crawl
+            if resp.status_code == 429:
+                writerr(
+                    colored(
+                        "CommonCrawl - [ 429 ] Rate limit reached, so stopping. Links that have already been retrieved will be saved.",
+                        "red",
+                    )
+                )
+                stopSourceCommonCrawl = True
+                return
+            # If a status other than 200, then stop. Don't output any messages if the response says nothing was found
+            if resp.status_code != 200:
+                if verbose() and "no captures found" not in resp.text.lower():
+                    writerr(
+                        colored(
+                            "CommonCrawl - [ "
+                            + str(resp.status_code)
+                            + " ] Error for "
+                            + cdxApiUrl,
+                            "red",
+                        )
+                    )
+                return
 
             # Get the URLs and MIME types
             try:
+                emptyResponse = True
                 for line in resp.iter_lines():
-                    results = line.decode("utf-8")
+                    emptyResponse = False
                     try:
-                        data = json.loads(results)
+                        data = json.loads(line.decode("utf-8"))
                         # Get MIME Types if --verbose option was seletced
                         if verbose():
                             try:
@@ -4966,6 +4949,19 @@ def processCommonCrawlCollection(cdxApiUrl):
                                     "red",
                                 )
                             )
+                if emptyResponse and verbose():
+                    writerr(
+                        colored("CommonCrawl - [ ERR ] " + url + " gave an empty response.", "red")
+                    )
+            except Exception as e:
+                # The links already processed are kept. If the user stopped the program then the connection was closed on purpose
+                if stopProgram is None:
+                    writerr(
+                        colored(
+                            f"CommonCrawl - [ WARN ] Connection lost for index {cdxApiUrl}, so some links may be missing (saved {len(linksFoundCommonCrawl)} links before the error) - {e}",
+                            "yellow",
+                        )
+                    )
             finally:
                 try:
                     current_response = None
