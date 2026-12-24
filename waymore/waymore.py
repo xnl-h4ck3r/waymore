@@ -6890,7 +6890,8 @@ def processResponsesURLScan():
             # Process the URLs from URLScan
             if stopProgram is None:
                 p = mp.Pool(args.processes)
-                p.starmap(getURLScanDOM, linkRequests[successCount:])
+                # Use a chunksize of 1 so they are requested in order (see processResponsesWayback)
+                p.starmap(getURLScanDOM, linkRequests[successCount:], chunksize=1)
                 p.close()
                 p.join()
 
@@ -7477,7 +7478,9 @@ def processResponsesWayback():
             # Process the URLs from web archive
             if stopProgram is None:
                 p = mp.Pool(args.processes)
-                p.map(processArchiveUrl, linkRequests[successCount:])
+                # Use a chunksize of 1 so they are requested in order. If the run is stopped, it is continued from
+                # the number completed, so any that were requested out of order would be missed
+                p.map(processArchiveUrl, linkRequests[successCount:], chunksize=1)
                 p.close()
                 p.join()
 
