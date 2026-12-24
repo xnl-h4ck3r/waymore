@@ -1,5 +1,26 @@
 ## Changelog
 
+- v9.0
+
+  - Changed
+
+    - BUG FIX: Responses could not be downloaded from URLScan because it now requires you to be logged in. The `URLSCAN_API_KEY` from `config.yml` is now sent when downloading responses, not just when searching for links. NOTE: This means an API key is now required to get responses from URLScan.
+    - BUG FIX: If the Wayback Machine or URLScan returned an error (e.g. `429` when rate limited) when downloading a response, the error page was saved as if it was the archived response. These are now counted as failed. Archived pages that had an error status themselves are still saved.
+    - BUG FIX: When a previous run to get archived responses was continued, some of the responses were never downloaded (typically 100 to 300 if stopped part way through 5000).
+    - BUG FIX: When a file of inputs was used, the URLScan and GhostArchive responses for each input were also downloaded again for every input after it, and saved in the wrong directory.
+    - BUG FIX: When a file of inputs was used, sub domains were not searched for any domain that came after an input with a path.
+    - BUG FIX: A blank line in a file of inputs was searched for as `*./*`, and an invalid domain stopped all inputs after it from being processed. These are now skipped.
+    - BUG FIX: Input from `stdin` was read even if `-i` was passed. In a loop such as `while read d; do waymore -i $d; done < domains.txt`, the first run would search for all of the remaining domains. Now `stdin` is only read if `-i` is not passed.
+    - BUG FIX: If `FILTER_URL`, `FILTER_MIME` or `FILTER_CODE` was blank in `config.yml` (or ended with a comma), all links and responses were excluded instead of none.
+    - BUG FIX: If the connection was lost while getting pages of links from URLScan, the same request could be repeated forever. It now stops and saves the links already found.
+    - BUG FIX: Using `-ra` / `--regex-after` removed any links that were already in the output file if they didn't match. Existing links are now kept.
+    - BUG FIX: If the URL output file could not be opened, there was no error unless `-v` was passed, and the links found were lost. An error is now always shown, and the links are still piped to other programs.
+    - BUG FIX: If Common Crawl returned an invalid `collinfo.json`, it was saved and used for 30 days, so no links could be retrieved from Common Crawl. An invalid file is no longer saved, and will be replaced if there already is one.
+    - BUG FIX: An input path containing encoded characters, e.g. spaces, did not match any links from GhostArchive. Thanks to [shekel588](https://github.com/shekel588) for PR [#82](https://github.com/xnl-h4ck3r/waymore/pull/82). The same problem has also been fixed for URLScan.
+    - SECURITY: API keys, tokens and webhooks are now hidden in error messages. The VirusTotal API key, Telegram bot token and Discord webhook could previously be shown if a request failed.
+    - Fixed the `SyntaxWarning: invalid escape sequence` warnings shown on Python 3.12 and later. Thanks to [MBK-fr](https://github.com/MBK-fr) for PR [#83](https://github.com/xnl-h4ck3r/waymore/pull/83).
+    - Added tests for all of the bug fixes above.
+
 - v8.9
 
   - Changed
