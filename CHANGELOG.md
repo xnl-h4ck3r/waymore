@@ -1,5 +1,37 @@
 ## Changelog
 
+- v9.1
+
+  - New
+
+    - Add `ALIENVAULT_API_KEY` to `config.yml`. AlienVault now requires an API key, so without one NO links can be retrieved from it. You can get a FREE key at [otx.alienvault.com](https://otx.alienvault.com). If you already have a `config.yml` file, you will need to add this key to it. If the key is missing or wrong, a message is shown to explain why there are no links from AlienVault.
+
+  - Changed
+
+    - BUG FIX: The `-t` / `--timeout` argument was ignored when downloading responses from the Wayback Machine and URLScan.
+    - BUG FIX: If `-l` / `--limit` was negative, no responses were downloaded from URLScan and GhostArchive. It now gets the last N responses, as it does for the Wayback Machine.
+    - BUG FIX: The `-lr` / `--limit-requests` argument was ignored for GhostArchive.
+    - BUG FIX: If `-n` / `--no-subs` was passed with `-f` / `--filter-responses-only`, links for sub domains were still returned from some sources.
+    - BUG FIX: If a partial date was passed to `-to`, e.g. `2021`, then links from AlienVault, VirusTotal and URLScan were only included up to the start of that period. The whole period is now included for every source, e.g. everything up to the end of 2021.
+    - BUG FIX: The characters `+`, `&`, `%` and `#` in filters were not encoded in requests to the Wayback Machine and Common Crawl. For example, `-mt application/ld+json` returned nothing, and `-ko` patterns with an `&` were cut short.
+    - BUG FIX: If `--source-ip` (or `SOURCE_IP` in `config.yml`) was used with a proxy, every request failed.
+    - BUG FIX: If `config.yml` could not be read, then the arguments `-mc`, `-mt`, `-fc` and `-ft` were ignored.
+    - BUG FIX: Links from GhostArchive with more than one parameter contained `&amp;` instead of `&`.
+    - BUG FIX: Any connection error from the Wayback Machine was reported as `Access Denied`, suggesting your ISP may be blocking you. The real reason is now shown. The messages for a gateway timeout (including the hint about `-ko`), and for a site blocked by the Wayback Machine, are now also shown. They never were before.
+    - BUG FIX: If the connection dropped while getting links from Common Crawl, most of the links already received were lost. They are now kept, and a warning is shown that some may be missing.
+    - BUG FIX: There was no warning if a Discord or Telegram notification was rejected, e.g. because the webhook was wrong. Notifications also failed if the input was piped to `waymore`.
+    - BUG FIX: No links were returned if the input was an IP address, or a domain with a unicode TLD, e.g. `президент.рф`.
+    - BUG FIX: If the input was a TLD only, e.g. `.mil`, no links were returned from URLScan and GhostArchive, and AlienVault was searched even though it doesn't support it.
+    - BUG FIX: If the input path was already encoded, e.g. `one.com/A%20B/`, then it was encoded again and nothing was found.
+    - BUG FIX: On Windows, links with characters that are not in the default encoding were not saved, or were not piped to other programs. UTF-8 is now used for all files and piped output. Files written by older versions can still be read.
+    - BUG FIX: If `DEFAULT_OUTPUT_DIR` in `config.yml` started with `~`, it was reported as not being a valid directory.
+    - BUG FIX: Gzip responses were saved with the extension `.zip`. They are now saved as `.gz`.
+    - BUG FIX: The message to say that a default `config.yml` had been created was never shown.
+    - Fixed the `SyntaxWarning: 'return' in a 'finally' block` warnings shown on Python 3.14, and the tests are now also run with Python 3.13 and 3.14.
+    - The README now says that Python 3.9 or later is required, instead of 3.7.
+    - The code to filter links, and to save responses, was repeated for each source. It is now shared, so every source works in the same way.
+    - Added tests for all of the bug fixes above.
+
 - v9.0
 
   - Changed
