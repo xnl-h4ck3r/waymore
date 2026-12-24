@@ -2817,6 +2817,13 @@ def validateArgProcesses(x):
     return x
 
 
+def quoteInput(value):
+    """
+    Encode the input to use in a URL. Any characters that are already encoded, e.g. %20, are not encoded again
+    """
+    return quote(re.sub("%(?![0-9A-Fa-f]{2})", "%25", value), safe="/%")
+
+
 def stripUnwanted(url):
     """
     Strip the scheme, port number, query string and fragment form any input values if they have them
@@ -4694,14 +4701,14 @@ def getWaybackUrls():
 
         if args.filter_responses_only:
             url = (
-                WAYBACK_URL.replace("{DOMAIN}", subs + quote(argsInput) + path).replace(
+                WAYBACK_URL.replace("{DOMAIN}", subs + quoteInput(argsInput) + path).replace(
                     "{COLLAPSE}", ""
                 )
                 + "&page="
             )
         else:
             url = (
-                WAYBACK_URL.replace("{DOMAIN}", subs + quote(argsInput) + path).replace(
+                WAYBACK_URL.replace("{DOMAIN}", subs + quoteInput(argsInput) + path).replace(
                     "{COLLAPSE}", ""
                 )
                 + waybackFilters()
@@ -4859,9 +4866,9 @@ def processCommonCrawlCollection(cdxApiUrl):
             commonCrawlUrl = cdxApiUrl + "?output=json&fl=timestamp,url,mime,status,digest&url="
 
             if args.filter_responses_only:
-                url = commonCrawlUrl + subs + quote(argsInput) + path
+                url = commonCrawlUrl + subs + quoteInput(argsInput) + path
             else:
-                url = commonCrawlUrl + subs + quote(argsInput) + path + commonCrawlFilters()
+                url = commonCrawlUrl + subs + quoteInput(argsInput) + path + commonCrawlFilters()
 
             try:
                 # Choose a random user agent string to use for any requests
@@ -5188,14 +5195,14 @@ def getCommonCrawlUrls():
                 url = (
                     "{CDX-API-URL}?output=json&fl=timestamp,url,mime,status,digest&url="
                     + subs
-                    + quote(argsInput)
+                    + quoteInput(argsInput)
                     + path
                 )
             else:
                 url = (
                     "{CDX-API-URL}?output=json&fl=timestamp,url,mime,status,digest&url="
                     + subs
-                    + quote(argsInput)
+                    + quoteInput(argsInput)
                     + path
                     + commonCrawlFilters()
                 )
@@ -5789,9 +5796,9 @@ def getGhostArchiveUrls():
         # If there is only one . in the hostname, we can guarantee that a subdoman wasn't passed, so we can prefix with . to the links quicker as it won't include other domains that end with the target domain,
         # Else, we need to get all and then confirm the actual host of the links later
         if argsInputHostname.count(".") == 1:
-            baseUrl = GHOSTARCHIVE_URL.replace("{DOMAIN}", "." + quote(argsInput))
+            baseUrl = GHOSTARCHIVE_URL.replace("{DOMAIN}", "." + quoteInput(argsInput))
         else:
-            baseUrl = GHOSTARCHIVE_URL.replace("{DOMAIN}", quote(argsInput))
+            baseUrl = GHOSTARCHIVE_URL.replace("{DOMAIN}", quoteInput(argsInput))
 
         if verbose():
             write(
@@ -6625,7 +6632,7 @@ def processResponsesWayback():
                 collapse = "&collapse=timestamp:6"
 
             url = (
-                WAYBACK_URL.replace("{DOMAIN}", subs + quote(argsInput) + path).replace(
+                WAYBACK_URL.replace("{DOMAIN}", subs + quoteInput(argsInput) + path).replace(
                     "{COLLAPSE}", collapse
                 )
                 + waybackFilters()

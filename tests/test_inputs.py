@@ -93,3 +93,20 @@ def test_alienvault_indicator_types(waymore):
 
     types = [url.split("indicators/")[1].split("/url_list")[0] for url in waymore.requested]
     assert types == ["IPv4/192.0.2.10", "domain/one.com", "hostname/dev.one.com"]
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("A B", "A%20B"),
+        ("A%20B", "A%20B"),
+        ("A%2FB", "A%2FB"),
+        ("100%", "100%25"),
+        ("a+b", "a%2Bb"),
+    ],
+)
+def test_encoded_input_is_not_encoded_again(waymore, path, expected):
+    waymore.run("-i", f"one.com/{path}/", "-mode", "U", "--providers", "wayback,ghostarchive")
+
+    assert waymore.wayback_searches() == [f"one.com/{expected}/*"]
+    assert [url for url in waymore.requested if f"term=.one.com/{expected}/&" in url]
