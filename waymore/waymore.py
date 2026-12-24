@@ -1662,6 +1662,7 @@ SOURCE_IP:
                 if str(DEFAULT_OUTPUT_DIR) == "None" or str(DEFAULT_OUTPUT_DIR) == "":
                     DEFAULT_OUTPUT_DIR = os.path.expanduser(str(waymorePath))
                 else:
+                    DEFAULT_OUTPUT_DIR = os.path.expanduser(str(DEFAULT_OUTPUT_DIR))
                     # Test if DEFAULT_OUTPUT_DIR is a valid directory
                     if not os.path.isdir(DEFAULT_OUTPUT_DIR):
                         writerr(
@@ -1675,8 +1676,6 @@ SOURCE_IP:
                             )
                         )
                         DEFAULT_OUTPUT_DIR = os.path.expanduser(str(waymorePath))
-                    else:
-                        DEFAULT_OUTPUT_DIR = os.path.expanduser(DEFAULT_OUTPUT_DIR)
             except Exception:
                 writerr(
                     colored(

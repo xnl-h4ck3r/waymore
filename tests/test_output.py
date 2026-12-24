@@ -85,3 +85,14 @@ def test_notifications_are_sent_if_the_input_is_piped(waymore, arg, text):
 
     message = waymore.options[waymore.requested[-1]]["json"][text]
     assert message == "waymore has finished for `-i <stdin> -mode U` ! 🤘"
+
+
+def test_home_directory_can_be_used_in_the_default_output_directory(waymore):
+    (waymore.home / "out").mkdir()
+    waymore.respond(lambda url: FakeResponse("2020 https://one.com/a text/html 200 X"))
+    config = waymore.config(DEFAULT_OUTPUT_DIR="~/out")
+    _, errors = waymore.run("-i", "one.com", "-mode", "U", "--providers", "wayback", config=config)
+
+    assert "not a valid directory" not in errors
+    links = waymore.home / "out" / "results" / "one.com" / "waymore.txt"
+    assert links.read_text().split() == ["https://one.com/a"]
