@@ -57,3 +57,28 @@ def test_timeout_is_used_for_every_download(waymore):
     downloads = [url for url in waymore.requested if re.search("/web/|/dom/|[.]warc$", url)]
     assert len(downloads) == 3
     assert {waymore.options[url]["timeout"] for url in downloads} == {7}
+
+
+@pytest.mark.parametrize("limit, expected", [(2, "ab"), (-2, "de"), (0, "abcde")])
+@pytest.mark.parametrize("source", ["urlscan", "ghostarchive"])
+def test_limit(waymore, source, limit, expected):
+    waymore.respond(links(*(f"https://one.com/{page}" for page in "abcde")))
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", source, "-l", str(limit), "-p", "1")
+
+    ids = [re.search(r"/dom/id(\d)|/chimurai4/(\d)", url) for url in waymore.requested]
+    # GhostArchive always uses more than one thread, so they may not be requested in order
+    assert "".join(sorted("abcde"[int(found[1] or found[2])] for found in ids if found)) == expected
+
+
+def test_negative_limit_gets_the_last_urlscan_page(waymore):
+    def respond(url):
+        page = 4 if "search_after" not in url else int(url[-1]) - 1
+        if "urlscan.io/api" not in url:
+            return FakeResponse("<html></html>")
+        result = {"page": {"url": f"https://one.com/{page}"}, "sort": [1, page], "_id": f"id{page}"}
+        return FakeResponse(json.dumps({"total": 4, "results": [result] if page else []}))
+
+    waymore.respond(respond)
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", "urlscan", "-l", "-1")
+
+    assert [url for url in waymore.requested if "/dom/" in url] == ["https://urlscan.io/dom/id1"]

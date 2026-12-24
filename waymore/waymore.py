@@ -108,7 +108,7 @@ checkIntelx = 0
 checkGhostArchive = 0
 argsInputHostname = ""
 responseOutputDirectory = ""
-urlscanRequestLinks = set()
+urlscanRequestLinks = {}  # A dictionary, not a set, to keep them in order
 intelxAPIIssue = False
 linkCountWayback = 0
 linkCountCommonCrawl = 0
@@ -123,7 +123,7 @@ linksFoundURLScan = set()
 linksFoundVirusTotal = set()
 linksFoundIntelx = set()
 linksFoundGhostArchive = set()
-ghostArchiveRequestLinks = set()
+ghostArchiveRequestLinks = {}  # A dictionary, not a set, to keep them in order
 
 # Thread lock for protecting shared state during concurrent operations
 links_lock = threading.Lock()
@@ -3472,6 +3472,18 @@ def getAlienVaultUrls():
         writerr(colored("ERROR getAlienVaultUrls 1: " + str(e), "red"))
 
 
+def addRequestLink(requestLinks, link):
+    """
+    Add a link to the responses that will be downloaded, for the number of responses wanted.
+    If -l / --limit is positive then keep the first ones found, or if it is negative then keep the last ones
+    """
+    with links_lock:
+        if args.limit <= 0 or len(requestLinks) < args.limit:
+            requestLinks[link] = True
+        if args.limit < 0 and len(requestLinks) > abs(args.limit):
+            del requestLinks[next(iter(requestLinks))]
+
+
 def processURLScanUrl(url, httpCode, mimeType, urlscanID=""):
     """
     Process a specific URL from urlscan.io to determine whether to save the link
@@ -3508,9 +3520,7 @@ def processURLScanUrl(url, httpCode, mimeType, urlscanID=""):
                     linksFoundAdd(url, linksFoundURLScan)
                 # If Response mode is requested then add the DOM ID to try later, for the number of responses wanted
                 if urlscanID != "" and args.mode in ("R", "B"):
-                    if args.limit == 0 or len(urlscanRequestLinks) < args.limit:
-                        with links_lock:
-                            urlscanRequestLinks.add((url, URLSCAN_DOM_URL + urlscanID))
+                    addRequestLink(urlscanRequestLinks, (url, URLSCAN_DOM_URL + urlscanID))
 
     except Exception as e:
         writerr(colored("ERROR processURLScanUrl 1: " + str(e), "red"))
@@ -4356,7 +4366,7 @@ def getURLScanUrls():
                                 or (args.limit_requests != 0 and requestsMade > args.limit_requests)
                                 or (
                                     args.mode == "R"
-                                    and args.limit != 0
+                                    and args.limit > 0
                                     and requestsMade > args.limit
                                 )
                             ):
@@ -5823,11 +5833,9 @@ def processGhostArchiveUrl(url, ghostArchiveID=""):
                     linksFoundAdd(url, linksFoundGhostArchive)
                 # If Response mode is requested then add the DOM ID to try later, for the number of responses wanted
                 if ghostArchiveID != "" and args.mode in ("R", "B"):
-                    if args.limit == 0 or len(ghostArchiveRequestLinks) < args.limit:
-                        with links_lock:
-                            ghostArchiveRequestLinks.add(
-                                (url, GHOSTARCHIVE_DOM_URL + ghostArchiveID)
-                            )
+                    addRequestLink(
+                        ghostArchiveRequestLinks, (url, GHOSTARCHIVE_DOM_URL + ghostArchiveID)
+                    )
 
     except Exception as e:
         writerr(colored("ERROR processGhostArchiveUrl 1: " + str(e), "red"))
@@ -8069,8 +8077,8 @@ def main():
             linksFound = set()
             linkMimes = set()
             extraWarcLinks = set()
-            urlscanRequestLinks = set()
-            ghostArchiveRequestLinks = set()
+            urlscanRequestLinks = {}
+            ghostArchiveRequestLinks = {}
             successCount = 0
             failureCount = 0
             fileCount = 0

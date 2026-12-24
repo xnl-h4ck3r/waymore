@@ -23,14 +23,14 @@ def test_ghostarchive_accepts_percent_encoded_input_path(monkeypatch):
     monkeypatch.setattr(waymore, "argsInputHostname", "target.example.com")
     monkeypatch.setattr(waymore, "inputIsDomainANDPath", True)
     monkeypatch.setattr(waymore, "linksFoundGhostArchive", set())
-    monkeypatch.setattr(waymore, "ghostArchiveRequestLinks", set())
+    monkeypatch.setattr(waymore, "ghostArchiveRequestLinks", {})
 
     waymore.processGhostArchiveUrl(
         "https://target.example.com/Books/Zardoz%20RPG/manual.pdf",
         "/archive/abc123",
     )
 
-    assert waymore.ghostArchiveRequestLinks == {
+    assert set(waymore.ghostArchiveRequestLinks) == {
         (
             "https://target.example.com/Books/Zardoz%20RPG/manual.pdf",
             "https://ghostarchive.org/archive/abc123",
