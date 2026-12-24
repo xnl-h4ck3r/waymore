@@ -20,6 +20,7 @@ import sys
 import threading
 from datetime import datetime, timedelta
 from functools import cache
+from html import unescape
 from pathlib import Path
 from signal import SIGINT, signal
 from typing import Optional
@@ -5980,7 +5981,7 @@ def getGhostArchiveUrls():
 
             for match in matches:
                 ghostArchiveId = match[0]  # e.g., "/archive/gkOOR"
-                potentialUrl = match[1].strip()
+                potentialUrl = unescape(match[1]).strip()  # The URL is in HTML, so & is &amp;
                 processGhostArchiveUrl(potentialUrl, ghostArchiveId)
 
             # Check if there's a "Next Page" link - if not, we've reached the last page

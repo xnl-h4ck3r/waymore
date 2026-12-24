@@ -127,3 +127,11 @@ def test_urlscan_matches_an_encoded_path(waymore, path):
     output, _ = waymore.run("-i", f"one.com/Books/{path}/", *args)
 
     assert output.split() == ["https://one.com/Books/Zardoz%20RPG/manual.pdf"]
+
+
+def test_ghostarchive_links_are_unescaped(waymore):
+    page = '<a href="/archive/A">https://one.com/a?x=1&amp;y=2</a>'
+    waymore.respond(lambda url: FakeResponse(page))
+    output, _ = waymore.run("-i", "one.com", "-mode", "U", "--providers", "ghostarchive")
+
+    assert output.split() == ["https://one.com/a?x=1&y=2"]
