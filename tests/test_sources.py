@@ -200,3 +200,47 @@ def test_common_crawl_only_shows_real_errors(waymore):
     assert "CommonCrawl - [ 500 ]" in waymore.run(*args)[1]
     waymore.respond(lambda url: FakeResponse(""))
     assert "gave an empty response" in waymore.run(*args)[1]
+
+
+def test_alienvault_api_key_is_sent(waymore):
+    entries = [{"url": f"https://one.com/{page}", "httpcode": 200} for page in range(3)]
+    waymore.respond(lambda url: FakeResponse(json.dumps({"full_size": 900, "url_list": entries})))
+    args = ("-i", "one.com", "-mode", "U", "--providers", "otx")
+
+    output, _ = waymore.run(*args, config=waymore.config(ALIENVAULT_API_KEY="alienvault-key"))
+    assert len(output.split()) == 3
+    headers = [waymore.options[url]["headers"] for url in waymore.requested]
+    assert [header.get("X-OTX-API-KEY") for header in headers] == ["alienvault-key"] * 3
+
+    # The key is optional, in case it isn't needed in future
+    waymore.requested.clear()
+    waymore.run(*args, config=waymore.config(ALIENVAULT_API_KEY=""))
+    assert waymore.requested
+    assert all("X-OTX-API-KEY" not in waymore.options[url]["headers"] for url in waymore.requested)
+
+
+@pytest.mark.parametrize(
+    "key, message",
+    [("", "there is no ALIENVAULT_API_KEY"), ("alienvault-key", "was not accepted")],
+)
+def test_alienvault_explains_that_an_api_key_is_needed(waymore, key, message):
+    waymore.respond(lambda url: FakeResponse('{"detail": "Authentication required"}', status=403))
+    config = waymore.config(ALIENVAULT_API_KEY=key)
+    args = ("-i", "one.com", "-mode", "U", "--providers", "otx")
+    _, errors = waymore.run(*args, config=config)
+
+    assert "AlienVault - [ 403 ]" in errors
+    assert message in errors
+    assert "unexpected response" not in errors
+    assert "alienvault-key" not in errors
+
+
+def test_config_file_without_an_alienvault_api_key(waymore):
+    config = waymore.home / "old.yml"
+    config.write_text("FILTER_CODE: 404\n")
+    entry = {"url": "https://one.com/a", "httpcode": 200}
+    waymore.respond(lambda url: FakeResponse(json.dumps({"full_size": 1, "url_list": [entry]})))
+    args = ("-i", "one.com", "-mode", "U", "--providers", "otx")
+    output, _ = waymore.run(*args, config=str(config))
+
+    assert output.split() == ["https://one.com/a"]

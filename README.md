@@ -135,7 +135,7 @@ The input `-i` can either be a domain only, e.g. `redbull.com` or a specific dom
 
 There are different modes that can be run for waymore. The `-mode` argument can be 3 different value:
 
-- `U` - URLs will be retrieved from archive.org (if `-xwm` is not passed), commoncrawl.org (if `-xcc` is not passed), otx.alienvault.com (if `-xvv` is not passed) and urlscan.io (if `-xus` is not passed)
+- `U` - URLs will be retrieved from archive.org (if `-xwm` is not passed), commoncrawl.org (if `-xcc` is not passed), otx.alienvault.com (if `-xav` is not passed and there is an `ALIENVAULT_API_KEY` in `config.yml`) and urlscan.io (if `-xus` is not passed)
 - `R` - Responses will be downloaded from archive.org
 - `B` - Both URLs and Responses will be retrieved
 
@@ -152,6 +152,7 @@ The `config.yml` file (typically in `~/.config/waymore/`) have values that can b
 - `FILTER_URL` - Response code exclusions we will use to filter links and responses from web.archive.org through their API, e.g. `.css,.jpg`
 - `FILTER_KEYWORDS` - Only links and responses will be returned that contain the specified keywords if the `-ko`/`--keywords-only` argument is passed (without providing an explicit value on the command line), e.g. `admin,portal`
 - `URLSCAN_API_KEY` - You can sign up to [urlscan.io](https://urlscan.io/user/signup) to get a **FREE** API key (there are also paid subscriptions available). It is **HIGHLY recommended** you get a key and put it into the config file. Without one, you can still get links from URLScan (slower, and maybe fewer), but NO archived responses can be downloaded. NOTE: You will get rate limited unless you have a full paid subscription.
+- `ALIENVAULT_API_KEY` - You can sign up to [otx.alienvault.com](https://otx.alienvault.com) to get a **FREE** API key. AlienVault now requires a key, so without one NO links can be retrieved from it. NOTE: If you already have a `config.yml` file from an older version, you will need to add this key to it.
 - `CONTINUE_RESPONSES_IF_PIPED` - If retrieving archive responses doesn't complete, you will be prompted next time whether you want to continue with the previous run. However, if `stdout` is piped to another process it is assumed you don't want to have an interactive prompt. A value of `True` (default) will determine assure the previous run will be continued. if you want a fresh run every time then set to `False`.
 - `WEBHOOK_DISCORD` - If the `--notify-discord` argument is passed, `waymore` will send a notification to this Discord wehook.
 - `TELEGRAM_BOT_TOKEN` - If the `--notify-telegram` argument is passed, `waymore` will use this token to send a notification to Telegram.

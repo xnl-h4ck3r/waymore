@@ -297,6 +297,9 @@ FILTER_CODE = ""
 MATCH_CODE = ""
 FILTER_KEYWORDS = ""
 URLSCAN_API_KEY = ""
+
+# API key for otx.alienvault.com
+ALIENVAULT_API_KEY = ""
 VIRUSTOTAL_API_KEY = ""
 urlscanKeyWarningShown = False
 CONTINUE_RESPONSES_IF_PIPED = True
@@ -686,6 +689,7 @@ def hideSecrets(text):
     """
     secrets = (
         URLSCAN_API_KEY,
+        ALIENVAULT_API_KEY,
         VIRUSTOTAL_API_KEY,
         INTELX_API_KEY,
         TELEGRAM_BOT_TOKEN,
@@ -975,6 +979,17 @@ def showOptions():
             )
         else:
             write(colored("URLScan API Key: ", "magenta") + colored(URLSCAN_API_KEY))
+
+        if ALIENVAULT_API_KEY == "":
+            write(
+                colored("AlienVault API Key:", "magenta")
+                + colored(
+                    " {none} - You require a FREE API Key from https://otx.alienvault.com to get any links.",
+                    "white",
+                )
+            )
+        else:
+            write(colored("AlienVault API Key: ", "magenta") + colored(ALIENVAULT_API_KEY))
 
         if VIRUSTOTAL_API_KEY == "":
             write(
@@ -1331,6 +1346,7 @@ FILTER_MIME: {DEFAULT_FILTER_MIME}
 FILTER_URL: {DEFAULT_FILTER_URL}
 FILTER_KEYWORDS: {DEFAULT_FILTER_KEYWORDS}
 URLSCAN_API_KEY:
+ALIENVAULT_API_KEY:
 VIRUSTOTAL_API_KEY:
 CONTINUE_RESPONSES_IF_PIPED: True
 WEBHOOK_DISCORD: YOUR_WEBHOOK
@@ -1372,7 +1388,7 @@ def getConfig():
     """
     Try to get the values from the config file, otherwise use the defaults
     """
-    global FILTER_CODE, FILTER_MIME, FILTER_URL, FILTER_KEYWORDS, URLSCAN_API_KEY, VIRUSTOTAL_API_KEY, CONTINUE_RESPONSES_IF_PIPED, subs, path, waymorePath, inputIsDomainANDPath, HTTP_ADAPTER, HTTP_ADAPTER_CC, argsInput, terminalWidth, MATCH_CODE, WEBHOOK_DISCORD, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DEFAULT_OUTPUT_DIR, MATCH_MIME, INTELX_API_KEY, SOURCE_IP
+    global FILTER_CODE, FILTER_MIME, FILTER_URL, FILTER_KEYWORDS, URLSCAN_API_KEY, ALIENVAULT_API_KEY, VIRUSTOTAL_API_KEY, CONTINUE_RESPONSES_IF_PIPED, subs, path, waymorePath, inputIsDomainANDPath, HTTP_ADAPTER, HTTP_ADAPTER_CC, argsInput, terminalWidth, MATCH_CODE, WEBHOOK_DISCORD, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DEFAULT_OUTPUT_DIR, MATCH_MIME, INTELX_API_KEY, SOURCE_IP
     try:
 
         # Set terminal width
@@ -1520,6 +1536,11 @@ def getConfig():
                     )
                 )
                 URLSCAN_API_KEY = ""
+
+            try:
+                ALIENVAULT_API_KEY = str(config.get("ALIENVAULT_API_KEY") or "").strip()
+            except Exception:
+                ALIENVAULT_API_KEY = ""
 
             try:
                 VIRUSTOTAL_API_KEY = config.get("VIRUSTOTAL_API_KEY")
@@ -1760,6 +1781,7 @@ def getConfig():
             MATCH_CODE = args.mc if args.mc else ""
             FILTER_CODE = args.fc if args.fc else DEFAULT_FILTER_CODE
             URLSCAN_API_KEY = ""
+            ALIENVAULT_API_KEY = ""
             VIRUSTOTAL_API_KEY = ""
             INTELX_API_KEY = ""
             FILTER_KEYWORDS = ""
@@ -3230,6 +3252,16 @@ def isInDateRange(timestamp):
     return args.to_date is None or timestamp <= args.to_date.ljust(14, "9")
 
 
+def getAlienVaultHeaders():
+    """
+    Get the headers for a request to the AlienVault API, including the API key if there is one
+    """
+    headers = {"User-Agent": random.choice(USER_AGENT)}
+    if ALIENVAULT_API_KEY != "":
+        headers["X-OTX-API-KEY"] = ALIENVAULT_API_KEY
+    return headers
+
+
 def processAlienVaultPage(url):
     """
     Get URLs from a specific page of otx.alienvault.org API for the input domain
@@ -3241,13 +3273,11 @@ def processAlienVaultPage(url):
 
         if not stopSourceAlienVault:
             try:
-                # Choose a random user agent string to use for any requests
-                userAgent = random.choice(USER_AGENT)
                 page = url.split("page=")[1]
                 session = TimeoutSession()
                 session.mount("https://", HTTP_ADAPTER)
                 session.mount("http://", HTTP_ADAPTER)
-                resp = session.get(url, headers={"User-Agent": userAgent})
+                resp = session.get(url, headers=getAlienVaultHeaders())
             except ConnectionError:
                 writerr(
                     colored(
@@ -3399,12 +3429,10 @@ def getAlienVaultUrls():
                         "cyan",
                     )
                 )
-            # Choose a random user agent string to use for any requests
-            userAgent = random.choice(USER_AGENT)
             session = TimeoutSession()
             session.mount("https://", HTTP_ADAPTER)
             session.mount("http://", HTTP_ADAPTER)
-            resp = session.get(url + "&showNumPages=True", headers={"User-Agent": userAgent})
+            resp = session.get(url + "&showNumPages=True", headers=getAlienVaultHeaders())
         except Exception as e:
             writerr(
                 colored(
@@ -3424,6 +3452,15 @@ def getAlienVaultUrls():
             )
             # Don't return - continue to show link count at the end
 
+        # If the API key is missing or wrong then no links can be retrieved
+        if resp is not None and resp.status_code in (401, 403):
+            if ALIENVAULT_API_KEY == "":
+                reason = "You are MISSING OUT because there is no ALIENVAULT_API_KEY in config.yml! AlienVault now requires one to get any links. Get a FREE API key at https://otx.alienvault.com and add it to config.yml"
+            else:
+                reason = "Unable to get links because the ALIENVAULT_API_KEY in config.yml was not accepted. You can check your key at https://otx.alienvault.com"
+            writerr(colored(f"AlienVault - [ {resp.status_code} ] {reason}", "red"))
+            # Don't return - continue to show link count at the end
+
         if resp is not None and verbose():
             write(
                 colored("AlienVault - [ INFO ] The URL requested to get links: ", "magenta")
@@ -3434,7 +3471,7 @@ def getAlienVaultUrls():
         # Carry on if something was found
         if (
             resp is not None
-            and resp.status_code != 429
+            and resp.status_code not in (401, 403, 429)
             and resp.text.lower().find('"error": "') < 0
         ):
 
