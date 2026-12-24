@@ -1,5 +1,8 @@
 """The URL output file, and messages."""
 
+import io
+import sys
+
 import pytest
 import requests
 from conftest import FakeResponse
@@ -107,3 +110,51 @@ def test_message_is_shown_if_the_default_config_is_created(waymore):
     assert message in waymore.run(*args)[1]
     assert len(list(waymore.home.rglob("waymore/config.yml"))) == 1
     assert message not in waymore.run(*args)[1]
+
+
+@pytest.fixture
+def windows(waymore):
+    """Use the default encoding of Windows for any file that is opened without one"""
+
+    def open_file(file, mode="r", encoding=None, **kwargs):
+        if encoding is None and "b" not in mode:
+            encoding = "cp1252"
+        return open(file, mode, encoding=encoding, **kwargs)
+
+    waymore.module.open = open_file
+    return waymore
+
+
+def test_links_with_any_characters_are_saved_on_windows(windows):
+    new = ["https://one.com/тест", "https://one.com/テスト", "https://one.com/a"]
+    windows.respond(lambda url: FakeResponse("\n".join(f"2020 {link} x 200 X" for link in new)))
+    links = windows.home / "links.txt"
+    # This was saved by an older version, so isn't UTF-8
+    links.write_bytes("https://one.com/café\n".encode("cp1252"))
+    args = ("-i", "one.com", "-mode", "U", "--providers", "wayback", "-oU", str(links), "-nlf")
+
+    windows.run(*args)
+    assert sorted(links.read_text("utf-8").split()) == sorted([*new, "https://one.com/café"])
+    assert sorted((windows.home / "links.txt.new").read_text("utf-8").split()) == sorted(new)
+
+    # They are still the same when added to again
+    windows.run(*args)
+    assert sorted(links.read_text("utf-8").split()) == sorted([*new, "https://one.com/café"])
+
+
+def test_existing_links_are_kept_if_they_are_not_valid_utf8(waymore):
+    links = waymore.home / "links.txt"
+    links.write_bytes(b"https://one.com/\xff\xfe\n")
+    waymore.run("-i", "one.com", "-mode", "U", "--providers", "wayback", "-oU", str(links))
+
+    assert links.read_bytes() == b"https://one.com/\xff\xfe\n"
+
+
+def test_piped_output_uses_utf8(waymore, monkeypatch):
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    waymore.module.ensureUTF8Output()
+    stdout.write("https://one.com/тест")
+    stdout.flush()
+
+    assert stdout.buffer.getvalue().decode("utf-8") == "https://one.com/тест"

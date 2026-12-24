@@ -110,3 +110,11 @@ def test_encoded_input_is_not_encoded_again(waymore, path, expected):
 
     assert waymore.wayback_searches() == [f"one.com/{expected}/*"]
     assert [url for url in waymore.requested if f"term=.one.com/{expected}/&" in url]
+
+
+def test_input_file_can_have_a_byte_order_mark(waymore):
+    path = waymore.home / "input.txt"
+    path.write_bytes("тест.com\none.com\n".encode("utf-8-sig"))
+    waymore.run("-i", str(path), "-mode", "U", "--providers", "wayback")
+
+    assert waymore.wayback_searches() == ["*.one.com/*", "*.xn--e1aybc.com/*"]

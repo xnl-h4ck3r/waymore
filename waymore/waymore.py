@@ -1433,7 +1433,8 @@ def getConfig():
                         )
                     )
 
-            config = yaml.safe_load(open(configPath))
+            with openTextFile(configPath) as configFile:
+                config = yaml.safe_load(configFile)
             try:
                 FILTER_URL = config.get("FILTER_URL")
                 if str(FILTER_URL) == "None":
@@ -2704,7 +2705,7 @@ def processURLOutput():
             existingLinks = set()
             if not args.output_overwrite:
                 try:
-                    with open(filename) as existingFile:
+                    with openTextFile(filename) as existingFile:
                         existingLinks = {link.strip() for link in existingFile}
                     linksFound.update(existingLinks)
                     appendedUrls = True
@@ -2723,7 +2724,7 @@ def processURLOutput():
             # Open the output file. If it can't be opened then carry on, so the links can still be piped to another program
             outFile = None
             try:
-                outFile = open(filename, "w")
+                outFile = open(filename, "w", encoding="utf-8", errors="surrogateescape")
             except Exception as e:
                 writerr(
                     colored("ERROR: Unable to write links to " + filename + " - " + str(e), "red")
@@ -2790,15 +2791,17 @@ def processURLOutput():
                     if os.path.exists(filenameOld) and os.path.exists(filename):
 
                         # Get all the old links
-                        with open(filenameOld) as oldFile:
+                        with openTextFile(filenameOld) as oldFile:
                             oldLinks = set(oldFile.readlines())
 
                         # Get all the new links
-                        with open(filename) as newFile:
+                        with openTextFile(filename) as newFile:
                             newLinks = set(newFile.readlines())
 
                         # Create a file with most recent new links
-                        with open(filenameNew, "w") as newOnly:
+                        with open(
+                            filenameNew, "w", encoding="utf-8", errors="surrogateescape"
+                        ) as newOnly:
                             for line in list(newLinks - oldLinks):
                                 newOnly.write(line)
 
@@ -2832,6 +2835,31 @@ def quoteInput(value):
     Encode the input to use in a URL. Any characters that are already encoded, e.g. %20, are not encoded again
     """
     return quote(re.sub("%(?![0-9A-Fa-f]{2})", "%25", value), safe="/%")
+
+
+def openTextFile(filename):
+    """
+    Open a text file to read. If it isn't UTF-8 then use the default encoding, e.g. for files written by older versions on Windows
+    """
+    encoding = "utf-8-sig"
+    try:
+        with open(filename, encoding=encoding) as f:
+            for _ in f:
+                pass
+    except UnicodeDecodeError:
+        encoding = None
+    return open(filename, encoding=encoding, errors="surrogateescape")
+
+
+def ensureUTF8Output():
+    """
+    If the output is piped on Windows, then it may not use UTF-8, and any links with characters it doesn't support would be lost
+    """
+    try:
+        if not sys.stdout.isatty() and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
+            sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 
 def stripUnwanted(url):
@@ -2871,7 +2899,7 @@ def validateArgInput(x):
         if os.path.isfile(x):
             isInputFile = True
             # Open file and put all values in input list
-            with open(x) as inputFile:
+            with openTextFile(x) as inputFile:
                 lines = inputFile.readlines()
             # Check if any lines start with a *. and replace without the *.
             for line in lines:
@@ -5044,7 +5072,7 @@ def getCommonCrawlIndexes():
         if not createFile:
             # Read the indexes from the local file
             try:
-                with open(collinfoPath) as file:
+                with open(collinfoPath, encoding="utf-8") as file:
                     jsonResp = file.read()
                 # If the local file isn't valid then request it again
                 createFile = not isValidCommonCrawlIndex(jsonResp)
@@ -5129,7 +5157,7 @@ def getCommonCrawlIndexes():
 
             # Write the contents of the response to a local file so we don't request in future. Overwrite it if it exists
             try:
-                f = open(collinfoPath, "w")
+                f = open(collinfoPath, "w", encoding="utf-8")
                 f.write(jsonResp)
                 f.close()
             except Exception as e:
@@ -6149,7 +6177,7 @@ def processResponsesGhostArchive():
 
             # Open the index file if hash value is going to be used (not URL)
             if not args.url_filename:
-                indexFile = open(indexPath, "a")
+                indexFile = open(indexPath, "a", encoding="utf-8")
 
             # Process the URLs from GhostArchive
             if stopProgram is None:
@@ -6232,7 +6260,7 @@ def processResponsesGhostArchive():
                     # Load existing URLs from file to avoid duplicates
                     existingUrls = set()
                     try:
-                        with open(urlFilePath) as f:
+                        with openTextFile(urlFilePath) as f:
                             for line in f:
                                 existingUrls.add(line.strip())
                     except Exception:
@@ -6245,7 +6273,7 @@ def processResponsesGhostArchive():
                         if url not in existingUrls and url not in linksFound
                     ]
                     if len(newLinks) > 0:
-                        with open(urlFilePath, "a") as f:
+                        with open(urlFilePath, "a", encoding="utf-8") as f:
                             for url in newLinks:
                                 f.write(url + "\n")
 
@@ -6426,7 +6454,7 @@ def processResponsesURLScan():
 
             # Open the index file if hash value is going to be used (not URL)
             if not args.url_filename:
-                indexFile = open(indexPath, "a")
+                indexFile = open(indexPath, "a", encoding="utf-8")
 
             # Open the continue.URLScan.tmp file to store what record we are upto
             continueRespFileURLScan = open(continuePath, "w+")
@@ -6993,7 +7021,7 @@ def processResponsesWayback():
 
             # Open the index file if hash value is going to be used (not URL)
             if not args.url_filename:
-                indexFile = open(indexPath, "a")
+                indexFile = open(indexPath, "a", encoding="utf-8")
 
             # Open the continueResp.tmp file to store what record we are upto
             continueRespFile = open(continuePath, "w+")
@@ -7501,6 +7529,8 @@ def ensureConfigExists():
 # Run waymore
 def main():
     global args, DEFAULT_TIMEOUT, inputValues, argsInput, linksFound, linkMimes, successCount, failureCount, fileCount, totalResponses, totalPages, indexFile, path, stopSource, stopProgram, VIRUSTOTAL_API_KEY, inputIsSubDomain, argsInputHostname, WEBHOOK_DISCORD, responseOutputDirectory, fileCount, INTELX_API_KEY, stopSourceAlienVault, stopSourceCommonCrawl, stopSourceWayback, stopSourceURLScan, stopSourceVirusTotal, stopSourceIntelx, stopSourceGhostArchive, extraWarcLinks, urlscanRequestLinks, ghostArchiveRequestLinks
+
+    ensureUTF8Output()
 
     # Ensure the default config file exists before anything else
     ensureConfigExists()
