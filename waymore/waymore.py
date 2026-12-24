@@ -8441,6 +8441,12 @@ def main():
             sys.exit()
         validateArgInput("<stdin>")
 
+    # Ignore any blank lines, otherwise they would be searched for as the domain "."
+    inputs = [value for value in inputValues if value.strip().strip(".") != ""]
+    if not inputs:
+        writerr(colored("There was no domain or URL in the input provided.", "red"))
+        sys.exit()
+
     # Get the current Process ID to use to get memory usage that is displayed with -vv option
     global process
     try:
@@ -8454,7 +8460,7 @@ def main():
     try:
 
         # For each input (maybe multiple if a file was passed)
-        for inpt in inputValues:
+        for inpt in inputs:
 
             # Strip and clean the input, but only lowercase the hostname (paths are case-sensitive)
             cleaned = inpt.strip().rstrip("\n").strip(".")
@@ -8473,7 +8479,15 @@ def main():
                 subDomain = subDomain + "."
 
             # Convert domain to punycode
-            punyCode = tldExtract.domain.encode("idna").decode("ascii")
+            try:
+                punyCode = tldExtract.domain.encode("idna").decode("ascii")
+            except UnicodeError as e:
+                writerr(
+                    colored(
+                        getSPACER(f'Skipping "{argsInput}" because it is not valid: {e}\n'), "red"
+                    )
+                )
+                continue
             if tldExtract.domain != punyCode:
                 writerr(
                     colored(
