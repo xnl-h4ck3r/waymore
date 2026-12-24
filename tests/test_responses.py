@@ -73,3 +73,48 @@ def test_continuing_a_previous_run_gets_every_response(waymore):
     _, errors = waymore.run(*args)
     assert "Starting from response" in errors
     assert set(downloaded) == set(pages)
+
+
+def saved_responses(waymore):
+    directory = waymore.home / ".config/waymore/results/one.com"
+    return [
+        path.read_text(encoding="utf-8")
+        for path in directory.iterdir()
+        if path.name != "waymore_index.txt"
+    ]
+
+
+def test_wayback_errors_are_not_saved_as_responses(waymore):
+    def respond(url):
+        if "cdx/search/cdx" in url:
+            return FakeResponse(
+                "20200101000000 http://one.com/limited text/html 200 X\n"
+                "20200101000000 http://one.com/archived text/html 500 X\n"
+            )
+        if url.endswith("/limited"):
+            return FakeResponse("429 Too Many Requests", status=429)
+        archived = {"memento-datetime": "Wed, 01 Jan 2020 00:00:00 GMT"}
+        return FakeResponse("A page that returned a 500", status=500, headers=archived)
+
+    waymore.respond(respond)
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", "wayback")
+
+    assert saved_responses(waymore) == ["A page that returned a 500"]
+    assert (waymore.module.successCount, waymore.module.failureCount) == (1, 1)
+
+
+def test_urlscan_errors_are_not_saved_as_responses(waymore):
+    def respond(url):
+        if "search_after" in url:
+            return FakeResponse('{"results": []}')
+        if "urlscan.io/api" in url:
+            return urlscan_results("https://one.com/ok", "https://one.com/denied")
+        if url.endswith("id1"):
+            return FakeResponse('{"warning": "You\'re not logged in!"}', status=403)
+        return FakeResponse("<html>ok</html>")
+
+    waymore.respond(respond)
+    waymore.run("-i", "one.com", "-mode", "R", "--providers", "urlscan")
+
+    assert saved_responses(waymore) == ["<html>ok</html>"]
+    assert (waymore.module.successCount, waymore.module.failureCount) == (1, 1)

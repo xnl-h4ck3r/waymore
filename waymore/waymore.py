@@ -2028,6 +2028,11 @@ def processArchiveUrl(url):
                         allow_redirects=True,
                     )
 
+                    # An archived page can have any status, but the Wayback Machine always adds a Memento-Datetime header to them.
+                    # An error without it is from the Wayback Machine itself, e.g. rate limiting, so isn't an archived response
+                    if resp.status_code >= 400 and "Memento-Datetime" not in resp.headers:
+                        raise requests.HTTPError("Not an archived response")
+
                     # Get raw content bytes first
                     contentBytes = resp.content
 
@@ -3453,6 +3458,10 @@ def getURLScanDOM(originalUrl, domUrl):
                     # If there is a specific URLScan error in the response, raise an exception
                     if not isBinary and archiveHtml.lower().strip() == "not found!":
                         raise WayBackException
+
+                    # Any other error is from URLScan itself, e.g. rate limiting, so isn't an archived response
+                    if resp.status_code != 200:
+                        raise requests.HTTPError("Not an archived response")
 
                     # Only create a file if there is a response
                     responseLength = len(archiveContent) if isBinary else len(archiveHtml)
