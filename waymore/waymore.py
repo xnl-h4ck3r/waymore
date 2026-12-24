@@ -2081,10 +2081,10 @@ def getWaybackExtension(url, contentType, content):
             extension = "css"
         elif "pdf" in extension:
             extension = "pdf"
+        elif "gzip" in extension:
+            extension = "gz"
         elif "zip" in extension:
             extension = "zip"
-        elif "gzip" in extension or "x-gzip" in extension:
-            extension = "gz"
         elif "plain" == extension:
             extension = "txt"
 
@@ -2159,6 +2159,8 @@ def getGhostArchiveExtension(url, contentType, content):
                     extension = "pdf"
                 elif "application/zip" in contentType:
                     extension = "zip"
+                elif "gzip" in contentType:
+                    extension = "gz"
                 else:
                     extension = "bin"
             else:

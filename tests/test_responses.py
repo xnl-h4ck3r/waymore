@@ -183,3 +183,19 @@ def test_urlscan_errors_are_not_saved_as_responses(waymore):
 
     assert saved_responses(waymore) == ["<html>ok</html>"]
     assert (waymore.module.successCount, waymore.module.failureCount) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "content_type, extension",
+    [("application/gzip", "gz"), ("application/x-gzip", "gz"), ("application/zip", "zip")],
+)
+def test_gzip_and_zip_extensions(waymore, content_type, extension):
+    content = b"\x1f\x8b\x08abc" if extension == "gz" else b"PK\x03\x04abc"
+    assert (
+        waymore.module.getWaybackExtension("2020/https://one.com/a", content_type, content)
+        == extension
+    )
+    assert (
+        waymore.module.getGhostArchiveExtension("https://one.com/a", content_type, content)
+        == extension
+    )
