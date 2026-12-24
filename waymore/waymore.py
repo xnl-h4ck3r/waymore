@@ -2015,11 +2015,270 @@ def linksFoundAdd(link, source_set=None):
             write(link, pipe=True)
 
 
+def decodeResponse(contentBytes, contentType, url):
+    """
+    Get the content of an archived response. Text is returned as a string, and binary files are returned as bytes so they are saved as they are
+    """
+    if isBinaryContent(contentBytes, contentType, url):
+        return contentBytes
+    return contentBytes.decode("utf-8", errors="replace")
+
+
+def getContentType(resp):
+    """
+    Get the MIME type of a response, without any charset
+    """
+    return resp.headers.get("Content-Type", "").split(";")[0].lower()
+
+
+def looksLikeHtml(content):
+    """
+    Check if the text of a response is a HTML page
+    """
+    text = content.lower().strip()
+    return text.endswith(("</html>", "</body>")) or text.startswith(
+        ("<!doctype html", "<html", "<head")
+    )
+
+
+def getUrlExtension(url):
+    """
+    Get the file extension from the path of a URL. It will be blank if there isn't one
+    """
+    try:
+        path = urlparse(("https://" + url.split("://")[1]).strip()).path
+        extension = path[path.rindex(".") + 1 :]
+        # If there is a / in the extension then it's not the extension at all
+        return "" if "/" in extension else extension
+    except Exception:
+        return ""
+
+
+def getWaybackExtension(url, contentType, content):
+    """
+    Get the file extension to use for a response from the Wayback Machine
+    """
+    isBinary = isinstance(content, bytes)
+    extension = getUrlExtension(url)
+
+    # If the extension is blank, numeric, longer than 4 characters or not alphanumeric - then it's not a valid file type so check contentType
+    if extension == "" or extension.isnumeric() or not extension.isalnum() or len(extension) > 4:
+        # Determine the extension from the content type
+        try:
+            if contentType != "":
+                extension = contentType.split("/")[1].replace("x-", "")
+            if extension == "":
+                extension = contentType.lower()
+        except Exception:
+            pass
+        if "html" in extension:
+            extension = "html"
+        elif "javascript" in extension:
+            extension = "js"
+        elif "json" in extension:
+            extension = "json"
+        elif "css" in extension:
+            extension = "css"
+        elif "pdf" in extension:
+            extension = "pdf"
+        elif "zip" in extension:
+            extension = "zip"
+        elif "gzip" in extension or "x-gzip" in extension:
+            extension = "gz"
+        elif "plain" == extension:
+            extension = "txt"
+
+        # If extension is still blank, set to html if the content ends with HTML tag, otherwise set to unknown
+        if extension == "" and not isBinary:
+            if (
+                content.lower().strip().endswith("</html>")
+                or content.lower().strip().startswith("<!doctype html")
+                or content.lower().strip().startswith("<html")
+            ):
+                extension = "html"
+            else:
+                extension = "unknown"
+        elif extension == "" and isBinary:
+            extension = "bin"
+
+    # If the extension is longer than 20 characters then it's not a valid file type, so set to unknown (this also prevents "File name too long" errors)
+    if len(extension) > 20:
+        extension = "unknown"
+
+    return extension
+
+
+def getURLScanExtension(url, content):
+    """
+    Get the file extension to use for a response from URLScan
+    """
+    isBinary = isinstance(content, bytes)
+    extension = getUrlExtension(url)
+
+    # If the extension is blank, then set to html if the content ends with HTML tag, otherwise set to unknown
+    if extension == "" and not isBinary:
+        if looksLikeHtml(content):
+            extension = "html"
+        else:
+            extension = "unknown"
+    elif extension == "" and isBinary:
+        extension = "bin"
+
+    # If the extension is longer than 20 characters then it's not a valid file type, so set to unknown (this also prevents "File name too long" errors)
+    if len(extension) > 20:
+        extension = "unknown"
+
+    return extension
+
+
+def getGhostArchiveExtension(url, contentType, content):
+    """
+    Get the file extension to use for a response from GhostArchive
+    """
+    isBinary = isinstance(content, bytes)
+    extension = getUrlExtension(url)
+
+    # If extension is over 6 characters, it's likely not a real extension (e.g. API endpoint ID)
+    if len(extension) > 6:
+        extension = ""
+
+    # If extension is blank, determine from MIME type or content
+    if extension == "":
+        if isBinary:
+            # Binary file extensions from MIME type
+            if contentType:
+                if "image/png" in contentType:
+                    extension = "png"
+                elif "image/jpeg" in contentType or "image/jpg" in contentType:
+                    extension = "jpg"
+                elif "image/gif" in contentType:
+                    extension = "gif"
+                elif "image/webp" in contentType:
+                    extension = "webp"
+                elif "application/pdf" in contentType:
+                    extension = "pdf"
+                elif "application/zip" in contentType:
+                    extension = "zip"
+                else:
+                    extension = "bin"
+            else:
+                extension = "bin"
+        else:
+            # Text file extensions
+            if contentType and "javascript" in contentType.lower():
+                extension = "js"
+            elif contentType and "html" in contentType.lower():
+                extension = "html"
+            elif contentType and "json" in contentType.lower():
+                extension = "json"
+            elif contentType and "text" in contentType.lower():
+                extension = "txt"
+            elif looksLikeHtml(content):
+                extension = "html"
+            else:
+                extension = "unknown"
+
+    return extension
+
+
+def saveResponse(source, url, content, extension, indexUrl, hashContent=None):
+    """
+    Save an archived response, and add the URL to the index file. Returns the file name, or blank if it couldn't be saved.
+    The file name is based on the URL or a hash value of the content (or hashContent if passed), depending on the arguments
+    """
+    global fileCount, indexFile
+
+    # Ensure the file name isn't over 255 characters
+    if args.url_filename:
+        fileName = url.replace("/", "-").replace(":", "")[0:254]
+    else:
+        hashValue = filehash(content if hashContent is None else hashContent)
+        fileName = hashValue + "." + extension
+
+    # Write the file - binary mode for binary files, text mode for text files
+    filePath = responseOutputDirectory + fileName
+    try:
+        if isinstance(content, bytes):
+            with open(filePath, "wb") as responseFile:
+                responseFile.write(content)
+        else:
+            with open(filePath, "w", encoding="utf8") as responseFile:
+                responseFile.write(content)
+        with links_lock:
+            fileCount = fileCount + 1
+    except Exception as e:
+        writerr(
+            colored(source + " - [ ERR ] Failed to write file " + filePath + ": " + str(e), "red")
+        )
+        filePath = ""
+
+    # Write the hash value and URL to the index file
+    if not args.url_filename:
+        try:
+            indexFile.write(hashValue + "," + indexUrl + " ," + str(datetime.now()) + "\n")
+            indexFile.flush()
+        except Exception as e:
+            writerr(
+                colored(
+                    source
+                    + ' - [ ERR ] Failed to write to waymore_index.txt for "'
+                    + indexUrl
+                    + '": '
+                    + str(e),
+                    "red",
+                )
+            )
+    return fileName if filePath != "" else ""
+
+
+def showDownloadProgress(prefix):
+    """
+    Show the progress bar for the responses being downloaded
+    """
+    completed = successCount + failureCount
+    suffix = "Complete "
+    # Show memory usage if -v option chosen, and check memory every 25 responses (or if its the last)
+    if completed % 25 == 1 or completed == totalResponses:
+        try:
+            getMemory()
+            if verbose():
+                suffix = (
+                    "Complete (Mem Usage "
+                    + humanReadableSize(currentMemUsage)
+                    + ", Total Mem "
+                    + str(currentMemPercent)
+                    + "%)   "
+                )
+        except Exception:
+            if verbose():
+                suffix = 'Complete (To show mem use, run "pip install psutil")'
+    printProgressBar(
+        completed,
+        totalResponses,
+        prefix=prefix,
+        suffix=suffix,
+        length=getProgressBarLength(),
+        fill="O" if completed % 2 == 0 else "o",
+    )
+
+
+def saveProgress(continueFile):
+    """
+    Write how many responses have been completed to the continueResp tmp file, so the run can be continued if it is stopped
+    """
+    try:
+        continueFile.seek(0)
+        continueFile.write(str(successCount + failureCount) + "\n")
+    except Exception as e:
+        if verbose():
+            writerr(colored(getSPACER("ERROR saveProgress 1:  " + str(e)), "red"))
+
+
 def processArchiveUrl(url):
     """
     Get the passed web archive response
     """
-    global stopProgram, successCount, failureCount, fileCount, DEFAULT_OUTPUT_DIR, totalResponses, indexFile, argsInput, continueRespFile, REGEX_404
+    global successCount, failureCount
     try:
         if stopProgram is None:
 
@@ -2029,8 +2288,6 @@ def processArchiveUrl(url):
             # This prevents Wayback Machine from modifying the content
             if isLikelyBinaryUrl(url):
                 archiveUrl = addRawModifier(archiveUrl)
-
-            hashValue = ""
 
             # Get memory usage every 100 responses
             if (successCount + failureCount) % 100 == 0:
@@ -2071,29 +2328,12 @@ def processArchiveUrl(url):
                     if resp.status_code >= 400 and "Memento-Datetime" not in resp.headers:
                         raise requests.HTTPError("Not an archived response")
 
-                    # Get raw content bytes first
-                    contentBytes = resp.content
-
-                    try:
-                        contentType = resp.headers.get("Content-Type", "").split(";")[0].lower()
-                    except Exception:
-                        contentType = ""
-
-                    # Determine if this is binary content based on actual content, Content-Type, and URL
-                    isBinary = isBinaryContent(contentBytes, contentType, url)
-
-                    if isBinary:
-                        # For binary files, use raw bytes as-is
-                        archiveContent = contentBytes
-                        archiveHtml = None  # Not used for binary files
-                    else:
-                        # For text files, decode to string
-                        archiveHtml = contentBytes.decode("utf-8", errors="replace")
-                        archiveContent = None  # Not used for text files
+                    contentType = getContentType(resp)
+                    content = decodeResponse(resp.content, contentType, url)
+                    isBinary = isinstance(content, bytes)
 
                     # Only create a file if there is a response
-                    responseLength = len(archiveContent) if isBinary else len(archiveHtml)
-                    if responseLength != 0:
+                    if len(content) != 0:
 
                         # For text files, check for custom 404 pages
                         # If the FILTER_CODE doesn't include 404, OR
@@ -2103,9 +2343,7 @@ def processArchiveUrl(url):
                             or "404" not in FILTER_CODE
                             or (
                                 "404" in FILTER_CODE
-                                and not re.findall(
-                                    REGEX_404, archiveHtml, re.DOTALL | re.IGNORECASE
-                                )
+                                and not re.findall(REGEX_404, content, re.DOTALL | re.IGNORECASE)
                             )
                         ):
 
@@ -2113,264 +2351,139 @@ def processArchiveUrl(url):
                             if not isBinary:
                                 # Add the URL as a comment at the start of the response
                                 if args.url_filename:
-                                    archiveHtml = (
-                                        "/* Original URL: " + archiveUrl + " */\n" + archiveHtml
-                                    )
+                                    content = "/* Original URL: " + archiveUrl + " */\n" + content
 
                                 # Remove all web archive references in the response
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r'\<script type=\"text\/javascript" src=\"\/_static\/js\/bundle-playback\.js\?v=[A-Za-z0-9]*" charset="utf-8"\><\/script>\n<script type="text\/javascript" src="\/_static\/js\/wombat\.js.*\<\!-- End Wayback Rewrite JS Include --\>',
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"\<script src=\"\/\/archive\.org.*\<\!-- End Wayback Rewrite JS Include --\>",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"\<script\>window\.RufflePlayer[^\<]*\<\/script\>",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"\<\!-- BEGIN WAYBACK TOOLBAR INSERT --\>.*\<\!-- END WAYBACK TOOLBAR INSERT --\>",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"(}\n)?(\/\*|<\!--\n)\s*FILE ARCHIVED ON.*108\(a\)\(3\)\)\.\n(\*\/|--\>)",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"var\s_____WB\$wombat\$assign\$function.*WB\$wombat\$assign\$function_____\(\"opener\"\);",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"(\<\!--|\/\*)\nplayback timings.*(--\>|\*\/)",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"((https:)?\/\/web\.archive\.org)?\/web\/[0-9]{14}([A-Za-z]{2}\_)?\/",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"((https:)?\\\/\\\/web\.archive\.org)?\\\/web\\\/[0-9]{14}([A-Za-z]{2}\_)?\\\/",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"((https:)?%2F%2Fweb\.archive\.org)?%2Fweb%2F[0-9]{14}([A-Za-z]{2}\_)?%2F",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"((https:)?\\u002F\\u002Fweb\.archive\.org)?\\u002Fweb\\u002F[0-9]{14}([A-Za-z]{2}\_)?\\u002F",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"\<script type=\"text\/javascript\"\>\s*__wm\.init\(\"https:\/\/web\.archive\.org\/web\"\);[^\<]*\<\/script\>",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r'\<script type=\"text\/javascript\" src="https:\/\/web-static\.archive\.org[^\<]*\<\/script\>',
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"\<link rel=\"stylesheet\" type=\"text\/css\" href=\"https:\/\/web-static\.archive\.org[^\<]*\/\>",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     flags=re.IGNORECASE,
                                 )
-                                archiveHtml = re.sub(
+                                content = re.sub(
                                     r"\<\!-- End Wayback Rewrite JS Include --\>",
                                     "",
-                                    archiveHtml,
+                                    content,
                                     re.IGNORECASE,
                                 )
 
                                 # If there is a specific Wayback error in the response, raise an exception
                                 if (
-                                    archiveHtml.lower().find(
+                                    content.lower().find(
                                         "wayback machine has not archived that url"
                                     )
                                     > 0
-                                    or archiveHtml.lower().find(
+                                    or content.lower().find(
                                         "snapshot cannot be displayed due to an internal error"
                                     )
                                     > 0
                                 ):
                                     raise WayBackException
 
-                            # Create file name based on url or hash value of the response, depending on selection. Ensure the file name isn't over 255 characters
-                            if args.url_filename:
-                                fileName = url.replace("/", "-").replace(":", "")
-                                fileName = fileName[0:254]
-                            else:
-                                # For binary files, hash the raw bytes; for text, hash the text
-                                if isBinary:
-                                    hashValue = filehash(archiveContent.hex())
-                                else:
-                                    hashValue = filehash(archiveHtml)
-                                fileName = hashValue
-
-                                # Determine extension of file from the content-type using the mimetypes library
-                                extension = ""
-                                try:
-                                    # Get path extension
-                                    targetUrl = "https://" + url.split("://")[1]
-                                    parsed = urlparse(targetUrl.strip())
-                                    path = parsed.path
-                                    extension = path[path.rindex(".") + 1 :]
-                                    # If there is a / in the extension then it's not the extension at all, so reset to blank
-                                    if "/" in extension:
-                                        extension = ""
-                                except Exception:
-                                    pass
-
-                                # If the extension is blank, numeric, longer than 4 characters or not alphanumeric - then it's not a valid file type so check contentType
-                                if (
-                                    extension == ""
-                                    or extension.isnumeric()
-                                    or not extension.isalnum()
-                                    or len(extension) > 4
-                                ):
-                                    # Determine the extension from the content type
-                                    try:
-                                        if contentType != "":
-                                            extension = contentType.split("/")[1].replace("x-", "")
-                                        if extension == "":
-                                            extension = contentType.lower()
-                                    except Exception:
-                                        pass
-                                    if "html" in extension:
-                                        extension = "html"
-                                    elif "javascript" in extension:
-                                        extension = "js"
-                                    elif "json" in extension:
-                                        extension = "json"
-                                    elif "css" in extension:
-                                        extension = "css"
-                                    elif "pdf" in extension:
-                                        extension = "pdf"
-                                    elif "zip" in extension:
-                                        extension = "zip"
-                                    elif "gzip" in extension or "x-gzip" in extension:
-                                        extension = "gz"
-                                    elif "plain" == extension:
-                                        extension = "txt"
-
-                                    # If extension is still blank, set to html if the content ends with HTML tag, otherwise set to unknown
-                                    if extension == "" and not isBinary:
-                                        if (
-                                            archiveHtml.lower().strip().endswith("</html>")
-                                            or archiveHtml.lower()
-                                            .strip()
-                                            .startswith("<!doctype html")
-                                            or archiveHtml.lower().strip().startswith("<html")
-                                        ):
-                                            extension = "html"
-                                        else:
-                                            extension = "unknown"
-                                    elif extension == "" and isBinary:
-                                        extension = "bin"
-
-                                # If the extension is longer than 20 characters then it's not a valid file type, so set to unknown (this also prevents "File name too long" errors)
-                                if len(extension) > 20:
-                                    extension = "unknown"
-
-                                fileName = fileName + "." + extension
-
-                            # If -oR / --output-responses was passed then add the file to that directory,
-                            # else add to the default "results/{target.domain}" directory in the same path as the .py file
-                            if args.output_responses != "":
-                                filePath = args.output_responses + "/" + f"{fileName}"
-                            else:
-                                filePath = (
-                                    DEFAULT_OUTPUT_DIR
-                                    + "/results/"
-                                    + str(argsInput).replace("/", "-")
-                                    + "/"
-                                    + f"{fileName}"
-                                )
-
-                            # Write the file - binary mode for binary files, text mode for text files
-                            try:
-                                if isBinary:
-                                    responseFile = open(filePath, "wb")
-                                    responseFile.write(archiveContent)
-                                else:
-                                    responseFile = open(filePath, "w", encoding="utf8")
-                                    responseFile.write(archiveHtml)
-                                responseFile.close()
-                                fileCount = fileCount + 1
-                            except Exception as e:
-                                writerr(
-                                    colored(
-                                        "Wayback - [ ERR ] Failed to write file "
-                                        + filePath
-                                        + ": "
-                                        + str(e),
-                                        "red",
-                                    )
-                                )
-
-                            # Write the hash value and URL to the index file
-                            if not args.url_filename:
-                                try:
-                                    timestamp = str(datetime.now())
-                                    indexFile.write(
-                                        hashValue + "," + archiveUrl + " ," + timestamp + "\n"
-                                    )
-                                    indexFile.flush()
-                                except Exception as e:
-                                    writerr(
-                                        colored(
-                                            'Wayback - [ ERR ] Failed to write to waymore_index.txt for "'
-                                            + archiveUrl
-                                            + '": '
-                                            + str(e),
-                                            "red",
-                                        )
-                                    )
+                            fileName = saveResponse(
+                                "Wayback",
+                                url,
+                                content,
+                                getWaybackExtension(url, contentType, content),
+                                archiveUrl,
+                                content.hex() if isBinary else None,
+                            )
 
                             # FOR DEBUGGING PURPOSES (only for text files)
                             try:
                                 if os.environ.get("USER") == "xnl" and not isBinary:
 
                                     debugText = ""
-                                    if archiveHtml.lower().find("archive.org") > 0:
+                                    if content.lower().find("archive.org") > 0:
                                         debugText = "ARCHIVE.ORG"
-                                    elif archiveHtml.lower().find("internet archive") > 0:
+                                    elif content.lower().find("internet archive") > 0:
                                         debugText = "INTERNET ARCHIVE"
-                                    elif archiveHtml.lower().find("wombat") > 0:
+                                    elif content.lower().find("wombat") > 0:
                                         debugText = "WOMBAT (JS)"
                                     if verbose() and debugText != "":
                                         writerr(
@@ -2445,50 +2558,8 @@ def processArchiveUrl(url):
                                 )
                             )
 
-                # Show progress bar
-                fillTest = (successCount + failureCount) % 2
-                fillChar = "o"
-                if fillTest == 0:
-                    fillChar = "O"
-                suffix = "Complete "
-                # Show memory usage if -v option chosen, and check memory every 25 responses (or if its the last)
-                if (successCount + failureCount) % 25 == 1 or (
-                    successCount + failureCount
-                ) == totalResponses:
-                    try:
-                        getMemory()
-                        if verbose():
-                            suffix = (
-                                "Complete (Mem Usage "
-                                + humanReadableSize(currentMemUsage)
-                                + ", Total Mem "
-                                + str(currentMemPercent)
-                                + "%)   "
-                            )
-                    except Exception:
-                        if verbose():
-                            suffix = 'Complete (To show mem use, run "pip install psutil")'
-                printProgressBar(
-                    successCount + failureCount,
-                    totalResponses,
-                    prefix="Downloading " + str(totalResponses) + " responses:",
-                    suffix=suffix,
-                    length=getProgressBarLength(),
-                    fill=fillChar,
-                )
-
-                # Write the total count to the continueResp.tmp file
-                try:
-                    continueRespFile.seek(0)
-                    continueRespFile.write(str(successCount + failureCount) + "\n")
-                except Exception as e:
-                    if verbose():
-                        writerr(
-                            colored(
-                                getSPACER("ERROR processArchiveUrl 2:  " + str(e)),
-                                "red",
-                            )
-                        )
+                showDownloadProgress("Downloading " + str(totalResponses) + " responses:")
+                saveProgress(continueRespFile)
 
             except Exception as e:
                 if verbose():
@@ -3448,11 +3519,9 @@ def getURLScanDOM(originalUrl, domUrl):
     """
     Get the DOM for the passed URLScan link
     """
-    global stopProgram, successCount, failureCount, fileCount, DEFAULT_OUTPUT_DIR, totalResponses, indexFile, argsInput, continueRespFileURLScan, REGEX_404
+    global successCount, failureCount
     try:
         if stopProgram is None:
-
-            hashValue = ""
 
             # Get memory usage every 100 responses
             if (successCount + failureCount) % 100 == 0:
@@ -3476,29 +3545,12 @@ def getURLScanDOM(originalUrl, domUrl):
                         allow_redirects=True,
                     )
 
-                    # Get raw content bytes first
-                    contentBytes = resp.content
-
-                    # Get content type from response headers
-                    try:
-                        contentType = resp.headers.get("Content-Type", "").split(";")[0].lower()
-                    except Exception:
-                        contentType = ""
-
-                    # Determine if this is binary content based on actual content, Content-Type, and URL
-                    isBinary = isBinaryContent(contentBytes, contentType, originalUrl)
-
-                    if isBinary:
-                        # For binary files, use raw bytes as-is
-                        archiveContent = contentBytes
-                        archiveHtml = None
-                    else:
-                        # For text files, decode to string
-                        archiveHtml = contentBytes.decode("utf-8", errors="replace")
-                        archiveContent = None
+                    contentType = getContentType(resp)
+                    content = decodeResponse(resp.content, contentType, originalUrl)
+                    isBinary = isinstance(content, bytes)
 
                     # If there is a specific URLScan error in the response, raise an exception
-                    if not isBinary and archiveHtml.lower().strip() == "not found!":
+                    if not isBinary and content.lower().strip() == "not found!":
                         raise WayBackException
 
                     # Any other error is from URLScan itself, e.g. rate limiting, so isn't an archived response
@@ -3506,119 +3558,20 @@ def getURLScanDOM(originalUrl, domUrl):
                         raise requests.HTTPError("Not an archived response")
 
                     # Only create a file if there is a response
-                    responseLength = len(archiveContent) if isBinary else len(archiveHtml)
-                    if responseLength != 0:
+                    if len(content) != 0:
 
                         # Add the URL as a comment at the start of the response (text files only)
                         if not isBinary and args.url_filename:
-                            archiveHtml = "/* Original URL: " + originalUrl + " */\n" + archiveHtml
+                            content = "/* Original URL: " + originalUrl + " */\n" + content
 
-                        # Create file name based on url or hash value of the response, depending on selection. Ensure the file name isn't over 255 characters
-                        if args.url_filename:
-                            fileName = originalUrl.replace("/", "-").replace(":", "")
-                            fileName = fileName[0:254]
-                        else:
-                            # For binary files, hash the raw bytes; for text, hash the text
-                            if isBinary:
-                                hashValue = filehash(archiveContent.hex())
-                            else:
-                                hashValue = filehash(archiveHtml)
-                            fileName = hashValue
-
-                            # Determine extension of file from the content-type using the mimetypes library
-                            extension = ""
-                            try:
-                                # Get path extension
-                                targetUrl = "https://" + originalUrl.split("://")[1]
-                                parsed = urlparse(targetUrl.strip())
-                                path = parsed.path
-                                extension = path[path.rindex(".") + 1 :]
-                                # If there is a / in the extension then it's not the extension at all, so reset to blank
-                                if "/" in extension:
-                                    extension = ""
-                            except Exception:
-                                pass
-
-                            # If the extension is blank, numeric, longer than 4 characters or not alphanumeric - then set to html if the content ends with HTML tag, otherwise set to unknown
-                            if extension == "" and not isBinary:
-                                if (
-                                    archiveHtml.lower().strip().endswith("</html>")
-                                    or archiveHtml.lower().strip().endswith("</body>")
-                                    or archiveHtml.lower().strip().startswith("<!doctype html")
-                                    or archiveHtml.lower().strip().startswith("<html")
-                                    or archiveHtml.lower().strip().startswith("<head")
-                                ):
-                                    extension = "html"
-                                else:
-                                    extension = "unknown"
-                            elif extension == "" and isBinary:
-                                extension = "bin"
-
-                            # If the extension is longer than 20 characters then it's not a valid file type, so set to unknown (this also prevents "File name too long" errors)
-                            if len(extension) > 20:
-                                extension = "unknown"
-
-                            fileName = fileName + "." + extension
-
-                        # If -oR / --output-responses was passed then add the file to that directory,
-                        # else add to the default "results/{target.domain}" directory in the same path as the .py file
-                        if args.output_responses != "":
-                            filePath = args.output_responses + "/" + f"{fileName}"
-                        else:
-                            filePath = (
-                                DEFAULT_OUTPUT_DIR
-                                + "/results/"
-                                + str(argsInput).replace("/", "-")
-                                + "/"
-                                + f"{fileName}"
-                            )
-
-                        # Write the file - binary mode for binary files, text mode for text files
-                        try:
-                            if isBinary:
-                                responseFile = open(filePath, "wb")
-                                responseFile.write(archiveContent)
-                            else:
-                                responseFile = open(filePath, "w", encoding="utf8")
-                                responseFile.write(archiveHtml)
-                            responseFile.close()
-                            fileCount = fileCount + 1
-                        except Exception as e:
-                            writerr(
-                                colored(
-                                    "URLScan - [ ERR ] Failed to write file "
-                                    + filePath
-                                    + ": "
-                                    + str(e),
-                                    "red",
-                                )
-                            )
-
-                        # Write the hash value and URL to the index file
-                        if not args.url_filename:
-                            try:
-                                timestamp = str(datetime.now())
-                                indexFile.write(
-                                    hashValue
-                                    + ","
-                                    + domUrl
-                                    + "/"
-                                    + originalUrl
-                                    + " ,"
-                                    + timestamp
-                                    + "\n"
-                                )
-                                indexFile.flush()
-                            except Exception as e:
-                                writerr(
-                                    colored(
-                                        'URLScan - [ ERR ] Failed to write to waymore_index.txt for "'
-                                        + domUrl
-                                        + '": '
-                                        + str(e),
-                                        "red",
-                                    )
-                                )
+                        saveResponse(
+                            "URLScan",
+                            originalUrl,
+                            content,
+                            getURLScanExtension(originalUrl, content),
+                            domUrl + "/" + originalUrl,
+                            content.hex() if isBinary else None,
+                        )
 
                     successCount = successCount + 1
 
@@ -3650,45 +3603,8 @@ def getURLScanDOM(originalUrl, domUrl):
                                 )
                             )
 
-                # Show progress bar
-                fillTest = (successCount + failureCount) % 2
-                fillChar = "o"
-                if fillTest == 0:
-                    fillChar = "O"
-                suffix = "Complete "
-                # Show memory usage if -v option chosen, and check memory every 25 responses (or if its the last)
-                if (successCount + failureCount) % 25 == 1 or (
-                    successCount + failureCount
-                ) == totalResponses:
-                    try:
-                        getMemory()
-                        if verbose():
-                            suffix = (
-                                "Complete (Mem Usage "
-                                + humanReadableSize(currentMemUsage)
-                                + ", Total Mem "
-                                + str(currentMemPercent)
-                                + "%)   "
-                            )
-                    except Exception:
-                        if verbose():
-                            suffix = 'Complete (To show mem use, run "pip install psutil")'
-                printProgressBar(
-                    successCount + failureCount,
-                    totalResponses,
-                    prefix="Downloading " + str(totalResponses) + " responses:",
-                    suffix=suffix,
-                    length=getProgressBarLength(),
-                    fill=fillChar,
-                )
-
-                # Write the total count to the continueResp.URLScan.tmp file
-                try:
-                    continueRespFileURLScan.seek(0)
-                    continueRespFileURLScan.write(str(successCount + failureCount) + "\n")
-                except Exception as e:
-                    if verbose():
-                        writerr(colored(getSPACER("ERROR getURLScanDOM 2:  " + str(e)), "red"))
+                showDownloadProgress("Downloading " + str(totalResponses) + " responses:")
+                saveProgress(continueRespFileURLScan)
 
             except Exception as e:
                 if verbose():
@@ -3704,7 +3620,7 @@ def getGhostArchiveWARC(originalUrl, domUrl):
     """
     Get the DOM for the passed GhostArchive link - parses WARC files containing multiple request/response pairs
     """
-    global stopProgram, successCount, failureCount, fileCount, DEFAULT_OUTPUT_DIR, totalResponses, indexFile, argsInput, argsInputHostname, REGEX_404, linksFound, extraWarcLinks, links_lock
+    global successCount, failureCount
     try:
         if stopProgram is None:
 
@@ -3720,21 +3636,7 @@ def getGhostArchiveWARC(originalUrl, domUrl):
 
             # Fetch content
             try:
-                # Show progress bar
-                fillTest = (successCount + failureCount) % 2
-                fillChar = "o"
-                if fillTest == 0:
-                    fillChar = "O"
-                suffix = "Complete "
-
-                printProgressBar(
-                    successCount + failureCount,
-                    totalResponses,
-                    prefix="Processing " + str(totalResponses) + " WARC files:",
-                    suffix=suffix,
-                    length=getProgressBarLength(),
-                    fill=fillChar,
-                )
+                showDownloadProgress("Processing " + str(totalResponses) + " WARC files:")
 
                 try:
                     try:
@@ -3939,23 +3841,15 @@ def getGhostArchiveWARC(originalUrl, domUrl):
                                 if targetUri not in linksFound and targetUri not in extraWarcLinks:
                                     extraWarcLinks.add(targetUri)
 
-                        # Use isBinaryContent to detect if this is binary content
-                        isBinary = isBinaryContent(bodyBytes, contentType, targetUri)
+                        content = decodeResponse(bodyBytes, contentType, targetUri)
+                        isBinary = isinstance(content, bytes)
 
-                        if isBinary:
-                            # Binary file - save raw bytes
-                            archiveContent = bodyBytes
-                            archiveHtml = None
-                        else:
-                            # Text file - decode to string
-                            archiveHtml = bodyBytes.decode("utf-8", errors="replace")
-                            archiveContent = None
-
+                        if not isBinary:
                             # Collapse multiple blank lines into one
-                            archiveHtml = re.sub(r"\n{3,}", "\n\n", archiveHtml)
+                            content = re.sub(r"\n{3,}", "\n\n", content)
 
                             # Skip if body is empty after processing
-                            if not archiveHtml.strip():
+                            if not content.strip():
                                 continue
 
                         if stopProgram is not None:
@@ -3976,164 +3870,31 @@ def getGhostArchiveWARC(originalUrl, domUrl):
                         # Add the URL as a comment at the start of the response (only for text files)
                         if not isBinary and args.url_filename:
                             if isHtml:
-                                archiveHtml = (
-                                    "<!-- Original URL: " + targetUri + " -->\n" + archiveHtml
-                                )
+                                content = "<!-- Original URL: " + targetUri + " -->\n" + content
                             elif isJs:
-                                archiveHtml = (
-                                    "/* Original URL: " + targetUri + " */\n" + archiveHtml
-                                )
-
-                        # Create file name based on url or hash value
-                        if args.url_filename:
-                            fileName = targetUri.replace("/", "-").replace(":", "")
-                            fileName = fileName[0:254]
-                            hashValue = ""
-                        else:
-                            # Hash the content to get the filename
-                            if isBinary:
-                                hashValue = filehash(archiveContent)
-                            else:
-                                hashValue = filehash(archiveHtml)
-                            fileName = hashValue
-
-                            # Determine extension of file from the content-type or URL
-                            extension = ""
-                            try:
-                                # Get path extension from URL
-                                if "://" in targetUri:
-                                    targetUrl = "https://" + targetUri.split("://")[1]
-                                    parsed = urlparse(targetUrl.strip())
-                                    path = parsed.path
-                                    extension = path[path.rindex(".") + 1 :]
-                                    if "/" in extension:
-                                        extension = ""
-                                    # If extension is over 6 characters, it's likely not a real extension (e.g. API endpoint ID)
-                                    if len(extension) > 6:
-                                        extension = ""
-                            except Exception:
-                                pass
-
-                            # If extension is blank, determine from MIME type or content
-                            if extension == "":
-                                if isBinary:
-                                    # Binary file extensions from MIME type
-                                    if contentType:
-                                        if "image/png" in contentType:
-                                            extension = "png"
-                                        elif (
-                                            "image/jpeg" in contentType
-                                            or "image/jpg" in contentType
-                                        ):
-                                            extension = "jpg"
-                                        elif "image/gif" in contentType:
-                                            extension = "gif"
-                                        elif "image/webp" in contentType:
-                                            extension = "webp"
-                                        elif "application/pdf" in contentType:
-                                            extension = "pdf"
-                                        elif "application/zip" in contentType:
-                                            extension = "zip"
-                                        else:
-                                            extension = "bin"
-                                    else:
-                                        extension = "bin"
-                                else:
-                                    # Text file extensions
-                                    if contentType and "javascript" in contentType.lower():
-                                        extension = "js"
-                                    elif contentType and "html" in contentType.lower():
-                                        extension = "html"
-                                    elif contentType and "json" in contentType.lower():
-                                        extension = "json"
-                                    elif contentType and "text" in contentType.lower():
-                                        extension = "txt"
-                                    elif archiveHtml and (
-                                        archiveHtml.lower().strip().endswith("</html>")
-                                        or archiveHtml.lower().strip().endswith("</body>")
-                                        or archiveHtml.lower().strip().startswith("<!doctype html")
-                                        or archiveHtml.lower().strip().startswith("<html")
-                                        or archiveHtml.lower().strip().startswith("<head")
-                                    ):
-                                        extension = "html"
-                                    else:
-                                        extension = "unknown"
-
-                            fileName = fileName + "." + extension
-
-                        # Determine file path
-                        if args.output_responses != "":
-                            filePath = args.output_responses + "/" + f"{fileName}"
-                        else:
-                            filePath = (
-                                DEFAULT_OUTPUT_DIR
-                                + "/results/"
-                                + str(argsInput).replace("/", "-")
-                                + "/"
-                                + f"{fileName}"
-                            )
+                                content = "/* Original URL: " + targetUri + " */\n" + content
 
                         if stopProgram is not None:
                             break
 
-                        # Write the file
-                        try:
-                            if isBinary:
-                                # Binary file - write as bytes
-                                responseFile = open(filePath, "wb")
-                                responseFile.write(archiveContent)
-                            else:
-                                # Text file - write as UTF-8
-                                responseFile = open(filePath, "w", encoding="utf8")
-                                responseFile.write(archiveHtml)
-                            responseFile.close()
+                        fileName = saveResponse(
+                            "GhostArchive",
+                            targetUri,
+                            content,
+                            getGhostArchiveExtension(targetUri, contentType, content),
+                            domUrl + "#" + targetUri,
+                        )
+
+                        # Track extra URLs found in WARC files for mode B (only when -f is not passed, since we track earlier if it is)
+                        if (
+                            fileName != ""
+                            and args.mode == "B"
+                            and not args.filter_responses_only
+                            and targetUri
+                        ):
                             with links_lock:
-                                fileCount = fileCount + 1
-
-                            # Track extra URLs found in WARC files for mode B (only when -f is not passed, since we track earlier if it is)
-                            if args.mode == "B" and not args.filter_responses_only and targetUri:
-                                with links_lock:
-                                    if (
-                                        targetUri not in linksFound
-                                        and targetUri not in extraWarcLinks
-                                    ):
-                                        extraWarcLinks.add(targetUri)
-                        except Exception as e:
-                            writerr(
-                                colored(
-                                    "GhostArchive - [ ERR ] Failed to write file "
-                                    + filePath
-                                    + ": "
-                                    + str(e),
-                                    "red",
-                                )
-                            )
-
-                        # Write the hash value and URL to the index file
-                        if not args.url_filename and hashValue:
-                            try:
-                                timestamp = str(datetime.now())
-                                indexFile.write(
-                                    hashValue
-                                    + ","
-                                    + domUrl
-                                    + "#"
-                                    + targetUri
-                                    + " ,"
-                                    + timestamp
-                                    + "\n"
-                                )
-                                indexFile.flush()
-                            except Exception as e:
-                                writerr(
-                                    colored(
-                                        'GhostArchive - [ ERR ] Failed to write to waymore_index.txt for "'
-                                        + warcUrl
-                                        + '": '
-                                        + str(e),
-                                        "red",
-                                    )
-                                )
+                                if targetUri not in linksFound and targetUri not in extraWarcLinks:
+                                    extraWarcLinks.add(targetUri)
 
                     successCount = successCount + 1
 
@@ -4174,31 +3935,7 @@ def getGhostArchiveWARC(originalUrl, domUrl):
                                 )
                             )
 
-                # Show memory usage if -v option chosen, and check memory every 25 responses (or if its the last)
-                if (successCount + failureCount) % 25 == 1 or (
-                    successCount + failureCount
-                ) == totalResponses:
-                    try:
-                        getMemory()
-                        if verbose():
-                            suffix = (
-                                "Complete (Mem Usage "
-                                + humanReadableSize(currentMemUsage)
-                                + ", Total Mem "
-                                + str(currentMemPercent)
-                                + "%)   "
-                            )
-                    except Exception:
-                        if verbose():
-                            suffix = 'Complete (To show mem use, run "pip install psutil")'
-                printProgressBar(
-                    successCount + failureCount,
-                    totalResponses,
-                    prefix="Processing " + str(totalResponses) + " WARC files:",
-                    suffix=suffix,
-                    length=getProgressBarLength(),
-                    fill=fillChar,
-                )
+                showDownloadProgress("Processing " + str(totalResponses) + " WARC files:")
 
             except Exception as e:
                 if verbose():
