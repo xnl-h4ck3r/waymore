@@ -31,7 +31,7 @@ Now **waymore** gets URL's from ALL of those sources too (with ability to filter
 
 **NOTE: If you already have a `config.yml` file, it will not be overwritten. The file `config.yml.NEW` will be created in the same directory. If you need the new config, remove `config.yml` and rename `config.yml.NEW` back to `config.yml`.**
 
-`waymore` supports **Python 3.7+** (Python 3.7 or higher required for async/await support).
+`waymore` supports **Python 3.9+**.
 
 Install `waymore` in default (global) python environment.
 
