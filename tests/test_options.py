@@ -165,3 +165,10 @@ def test_special_characters_in_api_filters(waymore, mode, source):
     assert re.fullmatch(mime, "application/ld+json")
     assert not re.fullmatch(mime, "application/json")
     assert original == f".*({keywords}).*"
+
+
+def test_source_ip_is_used_with_a_proxy(waymore):
+    adapter = waymore.module.SourceAddressAdapter(source_ip="127.0.0.1")
+    pool = adapter.proxy_manager_for("http://proxy:8080").connection_from_url("https://one.com")
+
+    assert pool.conn_kw["source_address"] == ("127.0.0.1", 0)

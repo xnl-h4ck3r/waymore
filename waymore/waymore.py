@@ -246,8 +246,7 @@ class SourceAddressAdapter(HTTPAdapter):
 
     def proxy_manager_for(self, *args, **kwargs):
         if self.source_ip:
-            kwargs.setdefault("proxy_kwargs", {})
-            kwargs["proxy_kwargs"]["source_address"] = (self.source_ip, 0)
+            kwargs["source_address"] = (self.source_ip, 0)
         return super().proxy_manager_for(*args, **kwargs)
 
 
