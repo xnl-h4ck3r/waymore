@@ -3327,7 +3327,8 @@ def processURLScanUrl(url, httpCode, mimeType, urlscanID=""):
     try:
         # If the input has a / in it, then a URL was passed, so the link will only be added if the URL matches
         if "/" in url:
-            if argsInput not in url:
+            # URLScan returns URLs with percent-encoded paths, so compare the decoded values (see processGhostArchiveUrl)
+            if unquote(argsInput) not in unquote(url):
                 addLink = False
 
         # If filters are required then test them

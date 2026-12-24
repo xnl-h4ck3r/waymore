@@ -113,3 +113,17 @@ def test_invalid_common_crawl_index_is_not_cached(waymore):
     output, _ = waymore.run(*args)
     assert output.split() == ["https://one.com/page"]
     assert (waymore.home / "collinfo.json").read_text() == index
+
+
+@pytest.mark.parametrize("path", ["Zardoz RPG", "Zardoz%20RPG"])
+def test_urlscan_matches_an_encoded_path(waymore, path):
+    def respond(url):
+        if "search_after" in url:
+            return FakeResponse('{"results": []}')
+        return urlscan_page("https://one.com/Books/Zardoz%20RPG/manual.pdf")
+
+    waymore.respond(respond)
+    args = ("-mode", "U", "--providers", "urlscan")
+    output, _ = waymore.run("-i", f"one.com/Books/{path}/", *args)
+
+    assert output.split() == ["https://one.com/Books/Zardoz%20RPG/manual.pdf"]
