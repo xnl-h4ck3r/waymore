@@ -155,6 +155,7 @@ def test_warning_is_shown_once_without_a_urlscan_api_key(waymore, mode, key):
     assert errors.count("MISSING OUT") == 1
     assert "MISSING OUT" not in output  # It must not be piped to other programs
     assert ("NO archived responses" in errors) == (mode != "U")
+    assert ("can still get links" in errors) == (mode != "R")
     # The reason is given for each input that responses could not be downloaded for
     assert errors.count("without a valid API key") == (0 if mode == "U" else 2)
 

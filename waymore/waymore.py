@@ -1318,11 +1318,11 @@ def warnIfNoURLScanKey():
         return
     urlscanKeyWarningShown = True
 
-    missing = "you will get links slower, and may get fewer of them"
+    missing = "you can still get links from URLScan (slower, and maybe fewer)"
     if args.mode == "R":
         missing = "NO archived responses can be downloaded from URLScan"
     elif args.mode == "B":
-        missing = "NO archived responses can be downloaded from URLScan, and " + missing
+        missing = missing + ", but NO archived responses can be downloaded"
     writerr(
         colored(
             "WARNING: You are MISSING OUT because there is no URLSCAN_API_KEY in config.yml! Without one, "

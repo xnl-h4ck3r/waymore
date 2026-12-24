@@ -19,7 +19,7 @@
     - BUG FIX: If the URL output file could not be opened, there was no error unless `-v` was passed, and the links found were lost. An error is now always shown, and the links are still piped to other programs.
     - BUG FIX: If Common Crawl returned an invalid `collinfo.json`, it was saved and used for 30 days, so no links could be retrieved from Common Crawl. An invalid file is no longer saved, and will be replaced if there already is one.
     - BUG FIX: An input path containing encoded characters, e.g. spaces, did not match any links from GhostArchive. Thanks to [shekel588](https://github.com/shekel588) for PR [#82](https://github.com/xnl-h4ck3r/waymore/pull/82). The same problem has also been fixed for URLScan.
-    - SECURITY: API keys, tokens and webhooks are now hidden in error messages. The VirusTotal API key, Telegram bot token and Discord webhook were previously be shown if a request failed.
+    - SECURITY: API keys, tokens and webhooks are now hidden in error messages. The VirusTotal API key, Telegram bot token and Discord webhook were previously shown if a request failed.
     - Fixed the `SyntaxWarning: invalid escape sequence` warnings shown on Python 3.12 and later. Thanks to [MBK-fr](https://github.com/MBK-fr) for PR [#83](https://github.com/xnl-h4ck3r/waymore/pull/83).
     - Added tests for all of the bug fixes above.
 
