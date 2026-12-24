@@ -42,3 +42,14 @@ def test_regex_after_keeps_links_already_in_the_file(waymore):
     matching = {"https://one.com/new.js", "https://one.com/old.js"}
     assert set(urls.read_text().split()) == matching | {"https://one.com/old"}
     assert set(output.split()) == matching
+
+
+def test_error_is_shown_if_the_output_file_cannot_be_opened(waymore):
+    waymore.respond(wayback_links("https://one.com/page"))
+    directory = waymore.home / "directory"
+    directory.mkdir()
+    args = ("-i", "one.com", "-mode", "U", "--providers", "wayback", "-oU", str(directory))
+    output, errors = waymore.run(*args)
+
+    assert f"Unable to write links to {directory}" in errors
+    assert output.split() == ["https://one.com/page"]

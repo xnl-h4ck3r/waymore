@@ -2619,13 +2619,14 @@ def processURLOutput():
                 if verbose():
                     writerr(colored("ERROR processURLOutput 5: " + str(e), "red"))
 
+            # Open the output file. If it can't be opened then carry on, so the links can still be piped to another program
+            outFile = None
             try:
-                # Open the output file
                 outFile = open(filename, "w")
             except Exception as e:
-                if verbose():
-                    writerr(colored("ERROR processURLOutput 2: " + str(e), "red"))
-                    sys.exit()
+                writerr(
+                    colored("ERROR: Unable to write links to " + filename + " - " + str(e), "red")
+                )
 
             # Go through all links, and output what was found
             # If the -ra --regex-after was passed then only output if it matches, but always keep links that were already in the file
@@ -2635,7 +2636,7 @@ def processURLOutput():
                     matched = args.regex_after is None or re.search(
                         args.regex_after, link, flags=re.IGNORECASE
                     )
-                    if matched or link in existingLinks:
+                    if outFile is not None and (matched or link in existingLinks):
                         outFile.write(link + "\n")
                     if matched:
                         # If the tool is piped to pass output to something else, then write the link
@@ -2658,12 +2659,13 @@ def processURLOutput():
 
             # Close the output file
             try:
-                outFile.close()
+                if outFile is not None:
+                    outFile.close()
             except Exception as e:
                 if verbose():
                     writerr(colored("ERROR processURLOutput 4: " + str(e), "red"))
 
-            if verbose():
+            if verbose() and outFile is not None:
                 if outputCount == 0:
                     write(colored("No links were found so nothing written to file.", "cyan"))
                 else:
