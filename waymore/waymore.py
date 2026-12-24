@@ -5333,6 +5333,17 @@ def processCommonCrawlCollection(cdxApiUrl):
         writerr(colored("ERROR processCommonCrawlCollection 1: " + str(e), "red"))
 
 
+def isValidCommonCrawlIndex(jsonResp):
+    """
+    Check the contents of the Common Crawl index file are what is expected, i.e. a JSON list that isn't empty
+    """
+    try:
+        indexes = json.loads(jsonResp)
+        return isinstance(indexes, list) and len(indexes) > 0
+    except Exception:
+        return False
+
+
 def getCommonCrawlIndexes():
     """
     Requests the Common Crawl index file "collinfo.json" if it is not cached locally, or if the local file is older than a month.
@@ -5367,7 +5378,8 @@ def getCommonCrawlIndexes():
             try:
                 with open(collinfoPath) as file:
                     jsonResp = file.read()
-                file.close()
+                # If the local file isn't valid then request it again
+                createFile = not isValidCommonCrawlIndex(jsonResp)
             except Exception as e:
                 createFile = True
                 writerr(
@@ -5436,6 +5448,16 @@ def getCommonCrawlIndexes():
 
             # Get the the returned JSON
             jsonResp = indexes.text
+
+            # Don't save the file if it isn't valid, otherwise it would be used until it is a month old
+            if not isValidCommonCrawlIndex(jsonResp):
+                writerr(
+                    colored(
+                        "CommonCrawl - [ ERR ] Common Crawl did not return a valid indexes file.",
+                        "red",
+                    )
+                )
+                return
 
             # Write the contents of the response to a local file so we don't request in future. Overwrite it if it exists
             try:

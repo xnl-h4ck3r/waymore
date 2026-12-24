@@ -91,3 +91,25 @@ def test_filters_still_exclude_links(waymore, value):
     output, _ = waymore.run("-i", "one.com", "-mode", "U", "--providers", "wayback", config=config)
 
     assert output.split() == ["https://one.com/c"]
+
+
+def test_invalid_common_crawl_index_is_not_cached(waymore):
+    index = "<html>Temporary error</html>"
+
+    def respond(url):
+        if "collinfo.json" in url:
+            return FakeResponse(index)
+        return FakeResponse('{"timestamp": "2020", "url": "https://one.com/page", "mime": "x"}')
+
+    waymore.respond(respond)
+    args = ("-i", "one.com", "-mode", "U", "--providers", "commoncrawl", "-ow")
+    output, errors = waymore.run(*args)
+    assert output == ""
+    assert "did not return a valid indexes file" in errors
+
+    # It works on the next run, even if the invalid file had been saved by an earlier version
+    (waymore.home / "collinfo.json").write_text(index)
+    index = '[{"cdx-api": "https://index.commoncrawl.org/CC-MAIN-2020-24-index"}]'
+    output, _ = waymore.run(*args)
+    assert output.split() == ["https://one.com/page"]
+    assert (waymore.home / "collinfo.json").read_text() == index
