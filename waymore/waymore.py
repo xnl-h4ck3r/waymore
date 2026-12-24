@@ -2371,49 +2371,49 @@ def processArchiveUrl(url):
                                     r'\<script type=\"text\/javascript" src=\"\/_static\/js\/bundle-playback\.js\?v=[A-Za-z0-9]*" charset="utf-8"\><\/script>\n<script type="text\/javascript" src="\/_static\/js\/wombat\.js.*\<\!-- End Wayback Rewrite JS Include --\>',
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
                                     r"\<script src=\"\/\/archive\.org.*\<\!-- End Wayback Rewrite JS Include --\>",
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
                                     r"\<script\>window\.RufflePlayer[^\<]*\<\/script\>",
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
                                     r"\<\!-- BEGIN WAYBACK TOOLBAR INSERT --\>.*\<\!-- END WAYBACK TOOLBAR INSERT --\>",
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
                                     r"(}\n)?(\/\*|<\!--\n)\s*FILE ARCHIVED ON.*108\(a\)\(3\)\)\.\n(\*\/|--\>)",
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
                                     r"var\s_____WB\$wombat\$assign\$function.*WB\$wombat\$assign\$function_____\(\"opener\"\);",
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
                                     r"(\<\!--|\/\*)\nplayback timings.*(--\>|\*\/)",
                                     "",
                                     content,
-                                    1,
+                                    count=1,
                                     flags=re.DOTALL | re.IGNORECASE,
                                 )
                                 content = re.sub(
@@ -2462,7 +2462,7 @@ def processArchiveUrl(url):
                                     r"\<\!-- End Wayback Rewrite JS Include --\>",
                                     "",
                                     content,
-                                    re.IGNORECASE,
+                                    flags=re.IGNORECASE,
                                 )
 
                                 # If there is a specific Wayback error in the response, raise an exception
@@ -2874,7 +2874,7 @@ def stripUnwanted(url):
     strippedUrl = strippedUrl.split("#")[0].split("?")[0]
     # Strip port number
     if re.search(r"^[^/]*:[0-9]+", strippedUrl):
-        strippedUrl = re.sub(r":[0-9]+", "", strippedUrl, 1)
+        strippedUrl = re.sub(r":[0-9]+", "", strippedUrl, count=1)
     return strippedUrl
 
 
@@ -3269,45 +3269,45 @@ def processAlienVaultPage(url):
                 )
                 resp = None
                 return
-            finally:
-                try:
-                    if resp is not None:
-                        # If a status other of 429, then stop processing Alien Vault
-                        if resp.status_code == 429:
-                            if not stopSourceAlienVault:  # Only print message once
-                                writerr(
-                                    colored(
-                                        "AlienVault - [ 429 ] Rate limit reached, so stopping. Links that have already been retrieved will be saved.",
-                                        "red",
-                                    )
+
+            try:
+                if resp is not None:
+                    # If a status other of 429, then stop processing Alien Vault
+                    if resp.status_code == 429:
+                        if not stopSourceAlienVault:  # Only print message once
+                            writerr(
+                                colored(
+                                    "AlienVault - [ 429 ] Rate limit reached, so stopping. Links that have already been retrieved will be saved.",
+                                    "red",
                                 )
-                            stopSourceAlienVault = True
-                            return
-                        # If the response from alienvault.com is empty then skip
-                        if resp.text == "" and totalPages == 0:
-                            if verbose():
-                                writerr(
-                                    colored(
-                                        "AlienVault - [ ERR ] " + url + " gave an empty response.",
-                                        "red",
-                                    )
+                            )
+                        stopSourceAlienVault = True
+                        return
+                    # If the response from alienvault.com is empty then skip
+                    if resp.text == "" and totalPages == 0:
+                        if verbose():
+                            writerr(
+                                colored(
+                                    "AlienVault - [ ERR ] " + url + " gave an empty response.",
+                                    "red",
                                 )
-                            return
-                        # If a status other than 200, then stop
-                        if resp.status_code != 200:
-                            if verbose():
-                                writerr(
-                                    colored(
-                                        "AlienVauilt - [ "
-                                        + str(resp.status_code)
-                                        + " ] Error for "
-                                        + url,
-                                        "red",
-                                    )
+                            )
+                        return
+                    # If a status other than 200, then stop
+                    if resp.status_code != 200:
+                        if verbose():
+                            writerr(
+                                colored(
+                                    "AlienVauilt - [ "
+                                    + str(resp.status_code)
+                                    + " ] Error for "
+                                    + url,
+                                    "red",
                                 )
-                            return
-                except Exception:
-                    pass
+                            )
+                        return
+            except Exception:
+                pass
 
             # Get the JSON response
             jsonResp = json.loads(resp.text.strip())
@@ -6740,99 +6740,99 @@ def processResponsesWayback():
                 resp = None
                 success = False
                 return
-            finally:
-                try:
-                    if resp is not None:
-                        # If the response from archive.org is empty, then no responses were found
-                        if resp.text == "":
+
+            try:
+                if resp is not None:
+                    # If the response from archive.org is empty, then no responses were found
+                    if resp.text == "":
+                        writerr(
+                            colored(
+                                getSPACER(
+                                    "Wayback - [ ERR ] No archived responses were found on Wayback Machine (archive.org) for the given search parameters."
+                                ),
+                                "red",
+                            )
+                        )
+                        success = False
+                    # If a status other of 429, then stop processing
+                    if resp.status_code == 429:
+                        writerr(
+                            colored(
+                                getSPACER(
+                                    "Wayback - [ 429 ] Wayback Machine (archive.org) rate limit reached, so stopping. Links that have already been retrieved will be saved."
+                                ),
+                                "red",
+                            )
+                        )
+                        success = False
+                    # If a status other of 503, then the site is unavailable
+                    elif resp.status_code == 503:
+                        writerr(
+                            colored(
+                                getSPACER(
+                                    "Wayback - [ 503 ] Wayback Machine (archive.org) is currently unavailable. It may be down for maintenance. You can check https://web.archive.org/cdx/ to verify."
+                                ),
+                                "red",
+                            )
+                        )
+                        success = False
+                    # If a status other than 200, then stop
+                    elif resp.status_code != 200:
+                        if verbose():
                             writerr(
                                 colored(
                                     getSPACER(
-                                        "Wayback - [ ERR ] No archived responses were found on Wayback Machine (archive.org) for the given search parameters."
+                                        "Wayback - [ "
+                                        + str(resp.status_code)
+                                        + " ] Error for "
+                                        + url
                                     ),
                                     "red",
                                 )
                             )
-                            success = False
-                        # If a status other of 429, then stop processing
-                        if resp.status_code == 429:
+                        success = False
+                if not success:
+                    if args.keywords_only:
+                        if args.keywords_only == "#CONFIG":
                             writerr(
                                 colored(
                                     getSPACER(
-                                        "Wayback - [ 429 ] Wayback Machine (archive.org) rate limit reached, so stopping. Links that have already been retrieved will be saved."
+                                        "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - consider removing -ko / --keywords-only argument, or changing FILTER_KEYWORDS in config.yml"
                                     ),
                                     "red",
                                 )
                             )
-                            success = False
-                        # If a status other of 503, then the site is unavailable
-                        elif resp.status_code == 503:
-                            writerr(
-                                colored(
-                                    getSPACER(
-                                        "Wayback - [ 503 ] Wayback Machine (archive.org) is currently unavailable. It may be down for maintenance. You can check https://web.archive.org/cdx/ to verify."
-                                    ),
-                                    "red",
-                                )
-                            )
-                            success = False
-                        # If a status other than 200, then stop
-                        elif resp.status_code != 200:
-                            if verbose():
-                                writerr(
-                                    colored(
-                                        getSPACER(
-                                            "Wayback - [ "
-                                            + str(resp.status_code)
-                                            + " ] Error for "
-                                            + url
-                                        ),
-                                        "red",
-                                    )
-                                )
-                            success = False
-                    if not success:
-                        if args.keywords_only:
-                            if args.keywords_only == "#CONFIG":
-                                writerr(
-                                    colored(
-                                        getSPACER(
-                                            "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - consider removing -ko / --keywords-only argument, or changing FILTER_KEYWORDS in config.yml"
-                                        ),
-                                        "red",
-                                    )
-                                )
-                            else:
-                                writerr(
-                                    colored(
-                                        getSPACER(
-                                            "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - consider removing -ko / --keywords-only argument, or changing the Regex value you passed"
-                                        ),
-                                        "red",
-                                    )
-                                )
                         else:
-                            if resp.text.lower().find("blocked site error") > 0:
-                                writerr(
-                                    colored(
-                                        getSPACER(
-                                            "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - Blocked Site Error (they block the target site)"
-                                        ),
-                                        "red",
-                                    )
+                            writerr(
+                                colored(
+                                    getSPACER(
+                                        "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - consider removing -ko / --keywords-only argument, or changing the Regex value you passed"
+                                    ),
+                                    "red",
                                 )
-                            else:
-                                writerr(
-                                    colored(
-                                        getSPACER(
-                                            "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - check input domain and try again."
-                                        ),
-                                        "red",
-                                    )
+                            )
+                    else:
+                        if resp.text.lower().find("blocked site error") > 0:
+                            writerr(
+                                colored(
+                                    getSPACER(
+                                        "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - Blocked Site Error (they block the target site)"
+                                    ),
+                                    "red",
                                 )
-                        return
-                except Exception:
-                    pass
+                            )
+                        else:
+                            writerr(
+                                colored(
+                                    getSPACER(
+                                        "Wayback - [ ERR ] Failed to get links from Wayback Machine (archive.org) - check input domain and try again."
+                                    ),
+                                    "red",
+                                )
+                            )
+                    return
+            except Exception:
+                pass
 
             # Go through the response to save the links found
             try:
