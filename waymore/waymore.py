@@ -8416,9 +8416,9 @@ def main():
         else:
             args.xga = False
 
-    # If no input was given, raise an error
-    if sys.stdin.isatty():
-        if args.input is None:
+    # If the -i argument wasn't passed then get the input from stdin. If nothing was piped in, raise an error
+    if args.input is None:
+        if sys.stdin.isatty():
             writerr(
                 colored(
                     "You need to provide an input with -i argument or through <stdin>.",
@@ -8426,7 +8426,6 @@ def main():
                 )
             )
             sys.exit()
-    else:
         validateArgInput("<stdin>")
 
     # Get the current Process ID to use to get memory usage that is displayed with -vv option
