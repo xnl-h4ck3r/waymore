@@ -296,6 +296,7 @@ FILTER_CODE = ""
 MATCH_CODE = ""
 FILTER_KEYWORDS = ""
 URLSCAN_API_KEY = ""
+VIRUSTOTAL_API_KEY = ""
 CONTINUE_RESPONSES_IF_PIPED = True
 WEBHOOK_DISCORD = ""
 TELEGRAM_BOT_TOKEN = ""
@@ -677,7 +678,26 @@ def write(text="", pipe=False):
             sys.stdout.write(text + "\n")
 
 
+def hideSecrets(text):
+    """
+    Hide any API keys, tokens and webhooks in the text. Exceptions raised for failed requests can contain the full URL
+    """
+    secrets = (
+        URLSCAN_API_KEY,
+        VIRUSTOTAL_API_KEY,
+        INTELX_API_KEY,
+        TELEGRAM_BOT_TOKEN,
+        str(WEBHOOK_DISCORD).split("/", 3)[-1],  # The path of the URL
+    )
+    for secret in secrets:
+        # Ignore anything too short to be a real secret, so that other text isn't replaced
+        if len(str(secret)) >= 8:
+            text = text.replace(str(secret), "{HIDDEN}")
+    return text
+
+
 def writerr(text="", pipe=False):
+    text = hideSecrets(text)
     # If --stream is active and mode is 'U', and verbose is NOT true, suppress output.
     # Otherwise, use the existing logic.
     if args.stream and args.mode == "U" and not args.verbose:
