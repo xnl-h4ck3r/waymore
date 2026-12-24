@@ -2813,9 +2813,9 @@ def cdxKeywordsFilter(pattern, filterField="original"):
       - Common Crawl:   filterField="~url"       -> filter=~url:.*(...)
 
     Examples:
-        r'\\.js'           -> filter=original:.*(\. js).*
-        r'\\.js$'          -> filter=original:.*(\. js$)
-        r'\\.js(\\?.*|$)' -> filter=original:.*(\. js(\\?.*|$))
+        r'\\.js'           -> filter=original:.*(\\. js).*
+        r'\\.js$'          -> filter=original:.*(\\. js$)
+        r'\\.js(\\?.*|$)' -> filter=original:.*(\\. js(\\?.*|$))
         r'\\$'             -> filter=original:.*.(\\$).*  (escaped $, literal)
     """
     has_end_anchor = bool(re.search(r"(?<!\\)\$", pattern))
@@ -4863,7 +4863,7 @@ def getWaybackUrls():
                 ",", "|"
             )
         # If there any \+ in the MIME types, e.g. image/svg\+xml (the backslash is because it was previosuly escaped), then replace the \+ with a . otherwise the wayback API does not recognise it
-        filterMIME = filterMIME.replace("\+", ".")
+        filterMIME = filterMIME.replace("\\+", ".")
 
         if MATCH_CODE != "":
             filterCode = "&filter=statuscode:" + re.escape(MATCH_CODE).replace(",", "|")
