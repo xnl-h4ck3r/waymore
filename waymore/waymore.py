@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 from datetime import datetime, timedelta
+from functools import cache
 from pathlib import Path
 from signal import SIGINT, signal
 from typing import Optional
@@ -2794,6 +2795,32 @@ def validateArgDate(x):
     return x
 
 
+def excludePattern(filterValues):
+    """
+    Build a regex pattern to match any of the comma separated values of FILTER_URL, FILTER_MIME or FILTER_CODE.
+    It will be blank if there are no values, in which case it must not be used, because it would match everything.
+    """
+    values = [value.strip() for value in filterValues.split(",")]
+    return "|".join(re.escape(value) for value in values if value != "")
+
+
+@cache
+def excludeRegex(filterValues):
+    """
+    Compile the pattern from excludePattern. Returns None if there are no values.
+    """
+    pattern = excludePattern(filterValues)
+    return re.compile(pattern, flags=re.IGNORECASE) if pattern != "" else None
+
+
+def isExcluded(filterValues, value):
+    """
+    Check if a value contains any of the comma separated values of FILTER_URL, FILTER_MIME or FILTER_CODE
+    """
+    regex = excludeRegex(filterValues)
+    return regex is not None and regex.search(value) is not None
+
+
 def cdxKeywordsFilter(pattern, filterField="original"):
     """
     Build a filter=original:... string for use in the Wayback CDX API.
@@ -3034,22 +3061,12 @@ def processAlienVaultPage(url):
                                 if match is None:
                                     addLink = False
                             else:
-                                match = re.search(
-                                    r"(" + re.escape(FILTER_CODE).replace(",", "|") + ")",
-                                    httpCode,
-                                    flags=re.IGNORECASE,
-                                )
-                                if match is not None:
+                                if isExcluded(FILTER_CODE, httpCode):
                                     addLink = False
 
                             # Check the URL exclusions
                             if addLink:
-                                match = re.search(
-                                    r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                                    foundUrl,
-                                    flags=re.IGNORECASE,
-                                )
-                                if match is not None:
+                                if isExcluded(FILTER_URL, foundUrl):
                                     addLink = False
 
                             # Set keywords filter if -ko argument passed
@@ -3309,22 +3326,12 @@ def processURLScanUrl(url, httpCode, mimeType, urlscanID=""):
                     if match is None:
                         addLink = False
                 else:
-                    match = re.search(
-                        r"(" + re.escape(FILTER_CODE).replace(",", "|") + ")",
-                        httpCode,
-                        flags=re.IGNORECASE,
-                    )
-                    if match is not None:
+                    if isExcluded(FILTER_CODE, httpCode):
                         addLink = False
 
                 # Check the URL exclusions
                 if addLink:
-                    match = re.search(
-                        r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                        url,
-                        flags=re.IGNORECASE,
-                    )
-                    if match is not None:
+                    if isExcluded(FILTER_URL, url):
                         addLink = False
 
                 # Set keywords filter if -ko argument passed
@@ -3351,12 +3358,7 @@ def processURLScanUrl(url, httpCode, mimeType, urlscanID=""):
                         if match is None:
                             addLink = False
                     else:
-                        match = re.search(
-                            r"(" + re.escape(FILTER_MIME).replace(",", "|") + ")",
-                            mimeType,
-                            flags=re.IGNORECASE,
-                        )
-                        if match is not None:
+                        if isExcluded(FILTER_MIME, mimeType):
                             addLink = False
 
                 # Add MIME Types if --verbose option was selected
@@ -3794,12 +3796,8 @@ def getGhostArchiveWARC(originalUrl, domUrl):
                                     skipCurrentResponse = True
 
                             # Check: Filter by URL (FILTER_URL)
-                            if not skipCurrentResponse and FILTER_URL and currentTargetUri:
-                                filterUrls = [u.strip().lower() for u in FILTER_URL.split(",")]
-                                for filterUrl in filterUrls:
-                                    if filterUrl in currentTargetUri.lower():
-                                        skipCurrentResponse = True
-                                        break
+                            if not skipCurrentResponse and isExcluded(FILTER_URL, currentTargetUri):
+                                skipCurrentResponse = True
 
                             # If we were waiting for Target-URI after seeing WARC-Type: response, and it's valid, start response mode
                             if pendingResponseType and not skipCurrentResponse:
@@ -4744,15 +4742,7 @@ def processWayBackPage(url):
                         foundUrl = fixArchiveOrgUrl(str(results).split(" ")[1])
 
                         # If --filter-responses-only wasn't used, then check the URL exclusions
-                        if args.filter_responses_only:
-                            match = None
-                        else:
-                            match = re.search(
-                                r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                                foundUrl,
-                                flags=re.IGNORECASE,
-                            )
-                        if match is None:
+                        if args.filter_responses_only or not isExcluded(FILTER_URL, foundUrl):
                             # Only get MIME Types if --verbose option was selected
                             if verbose():
                                 try:
@@ -4863,16 +4853,18 @@ def getWaybackUrls():
         if MATCH_MIME != "":
             filterMIME = "&filter=mimetype:" + re.escape(MATCH_MIME).replace(",", "|")
         else:
-            filterMIME = "&filter=!mimetype:warc/revisit|" + re.escape(FILTER_MIME).replace(
-                ",", "|"
-            )
+            filterMIME = "&filter=!mimetype:warc/revisit"
+            if excludePattern(FILTER_MIME) != "":
+                filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
         # If there any \+ in the MIME types, e.g. image/svg\+xml (the backslash is because it was previosuly escaped), then replace the \+ with a . otherwise the wayback API does not recognise it
         filterMIME = filterMIME.replace("\\+", ".")
 
         if MATCH_CODE != "":
             filterCode = "&filter=statuscode:" + re.escape(MATCH_CODE).replace(",", "|")
+        elif excludePattern(FILTER_CODE) != "":
+            filterCode = "&filter=!statuscode:" + excludePattern(FILTER_CODE)
         else:
-            filterCode = "&filter=!statuscode:" + re.escape(FILTER_CODE).replace(",", "|")
+            filterCode = ""
 
         # Set keywords filter if -ko argument passed
         filterKeywords = ""
@@ -5127,17 +5119,17 @@ def processCommonCrawlCollection(cdxApiUrl):
                 filterMIME = "&filter=~mime:("
                 filterMIME = filterMIME + re.escape(MATCH_MIME).replace(",", "|")
             else:
-                filterMIME = "&filter=!~mime:(warc/revisit|"
-                if FILTER_MIME.strip() != "":
-                    filterMIME = filterMIME + re.escape(FILTER_MIME).replace(",", "|")
+                filterMIME = "&filter=!~mime:(warc/revisit"
+                if excludePattern(FILTER_MIME) != "":
+                    filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
             filterMIME = filterMIME + ")"
 
             # Set status code filter
             filterCode = ""
             if MATCH_CODE.strip() != "":
                 filterCode = "&filter=~status:(" + re.escape(MATCH_CODE).replace(",", "|") + ")"
-            else:
-                filterCode = "&filter=!~status:(" + re.escape(FILTER_CODE).replace(",", "|") + ")"
+            elif excludePattern(FILTER_CODE) != "":
+                filterCode = "&filter=!~status:(" + excludePattern(FILTER_CODE) + ")"
 
             # Set keywords filter if -ko argument passed
             filterKeywords = ""
@@ -5489,17 +5481,17 @@ def getCommonCrawlUrls():
             filterMIME = "&filter=~mime:("
             filterMIME = filterMIME + re.escape(MATCH_MIME).replace(",", "|")
         else:
-            filterMIME = "&filter=!~mime:(warc/revisit|"
-            if FILTER_MIME.strip() != "":
-                filterMIME = filterMIME + re.escape(FILTER_MIME).replace(",", "|")
+            filterMIME = "&filter=!~mime:(warc/revisit"
+            if excludePattern(FILTER_MIME) != "":
+                filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
         filterMIME = filterMIME + ")"
 
         # Set status code filter
         filterCode = ""
         if MATCH_CODE.strip() != "":
             filterCode = "&filter=~status:(" + re.escape(MATCH_CODE).replace(",", "|") + ")"
-        else:
-            filterCode = "&filter=!~status:(" + re.escape(FILTER_CODE).replace(",", "|") + ")"
+        elif excludePattern(FILTER_CODE) != "":
+            filterCode = "&filter=!~status:(" + excludePattern(FILTER_CODE) + ")"
 
         # Set keywords filter if -ko argument passed (for verbose display)
         filterKeywords = ""
@@ -5635,12 +5627,7 @@ def processVirusTotalUrl(url):
 
                 # Check the URL exclusions
                 if addLink:
-                    match = re.search(
-                        r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                        url,
-                        flags=re.IGNORECASE,
-                    )
-                    if match is not None:
+                    if isExcluded(FILTER_URL, url):
                         addLink = False
 
                 # Set keywords filter if -ko argument passed
@@ -5864,12 +5851,7 @@ def processIntelxUrl(url):
 
                 # Check the URL exclusions
                 if addLink:
-                    match = re.search(
-                        r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                        url,
-                        flags=re.IGNORECASE,
-                    )
-                    if match is not None:
+                    if isExcluded(FILTER_URL, url):
                         addLink = False
 
                 # Set keywords filter if -ko argument passed
@@ -6201,12 +6183,7 @@ def processGhostArchiveUrl(url, ghostArchiveID=""):
 
                 # Check the URL exclusions
                 if addLink:
-                    match = re.search(
-                        r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                        url,
-                        flags=re.IGNORECASE,
-                    )
-                    if match is not None:
+                    if isExcluded(FILTER_URL, url):
                         addLink = False
 
                 # Set keywords filter if -ko argument passed
@@ -7092,14 +7069,15 @@ def processResponsesWayback():
                 filterMIME = "&filter=mimetype:" + re.escape(MATCH_MIME).replace(",", "|")
             else:
                 filterMIME = "&filter=!mimetype:warc/revisit"
-                filterMIME = filterMIME + "|" + re.escape(FILTER_MIME).replace(",", "|")
+                if excludePattern(FILTER_MIME) != "":
+                    filterMIME = filterMIME + "|" + excludePattern(FILTER_MIME)
 
             # Set status code filter
             filterCode = ""
             if MATCH_CODE.strip() != "":
                 filterCode = "&filter=statuscode:" + re.escape(MATCH_CODE).replace(",", "|")
-            else:
-                filterCode = "&filter=!statuscode:" + re.escape(FILTER_CODE).replace(",", "|")
+            elif excludePattern(FILTER_CODE) != "":
+                filterCode = "&filter=!statuscode:" + excludePattern(FILTER_CODE)
 
             # Set the collapse parameter value in the archive.org URL. From the Wayback API docs:
             # "A new form of filtering is the option to 'collapse' results based on a field, or a substring of a field.
@@ -7322,10 +7300,6 @@ def processResponsesWayback():
 
             # Remove any links that have URL exclusions
             linkRequests = []
-            exclusionRegex = re.compile(
-                r"(" + re.escape(FILTER_URL).replace(",", "|") + ")",
-                flags=re.IGNORECASE,
-            )
             for link in linksFound:
                 # Only add the link if:
                 # a) if the -ra --regex-after was passed that it matches that
@@ -7333,7 +7307,7 @@ def processResponsesWayback():
                 if (
                     args.regex_after is None
                     or re.search(args.regex_after, link, flags=re.IGNORECASE) is not None
-                ) and exclusionRegex.search(link) is None:
+                ) and not isExcluded(FILTER_URL, link):
                     linkRequests.append(link)
 
             # Write the links to a temp file

@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 import requests
 from conftest import FakeResponse
 
@@ -33,3 +34,60 @@ def test_urlscan_stops_if_the_next_page_fails(waymore):
     assert len(failures) == 1
     assert "Network is unreachable" in errors
     assert output.split() == ["https://one.com/page"]
+
+
+@pytest.mark.parametrize("key", ["FILTER_URL", "FILTER_CODE", "FILTER_MIME"])
+@pytest.mark.parametrize("value", ["", '"gif,"'])
+def test_blank_filters_do_not_exclude_everything(waymore, key, value):
+    def respond(url):
+        if "alienvault" in url:
+            entry = {"url": "https://one.com/alienvault", "httpcode": 200}
+            return FakeResponse(json.dumps({"full_size": 1, "url_list": [entry]}))
+        if "showNumPages" in url:
+            return FakeResponse("1")
+        if "cdx/search/cdx" in url:
+            return FakeResponse("20200101000000 https://one.com/wayback text/html 200 X")
+        if "search_after" in url:
+            return FakeResponse('{"results": []}')
+        if "urlscan.io" in url:
+            return urlscan_page("https://one.com/urlscan")
+        if "virustotal" in url:
+            return FakeResponse(json.dumps({"detected_urls": [{"url": "https://one.com/vt"}]}))
+        return FakeResponse('<a href="/archive/A">https://one.com/ghostarchive</a>')
+
+    waymore.respond(respond)
+    config = waymore.config(VIRUSTOTAL_API_KEY="key", **{key: value})
+    providers = "wayback,urlscan,otx,virustotal,ghostarchive"
+    output, _ = waymore.run("-i", "one.com", "-mode", "U", "--providers", providers, config=config)
+
+    found = {url.rsplit("/", 1)[1] for url in output.split()}
+    assert found == {"wayback", "urlscan", "alienvault", "vt", "ghostarchive"}
+
+
+@pytest.mark.parametrize("mode", ["U", "R"])
+def test_blank_filters_are_left_out_of_api_requests(waymore, mode):
+    waymore.module.getCommonCrawlIndexes = lambda: {"https://index.commoncrawl.org/index"}
+    config = waymore.config(FILTER_CODE="", FILTER_MIME="")
+    waymore.run("-i", "one.com", "-mode", mode, "--providers", "wayback,commoncrawl", config=config)
+
+    filters = {part for url in waymore.requested for part in url.split("&") if "filter=" in part}
+    expected = {"filter=!mimetype:warc/revisit"}
+    if mode == "U":
+        expected.add("filter=!~mime:(warc/revisit)")
+    assert filters == expected
+
+
+@pytest.mark.parametrize("value", [".css,.jpg", ".css, .jpg"])
+def test_filters_still_exclude_links(waymore, value):
+    def respond(url):
+        if "showNumPages" in url:
+            return FakeResponse("1")
+        return FakeResponse(
+            "1 https://one.com/a.css text/css 200 X\n1 https://one.com/B.JPG x 200 X\n1 https://one.com/c x 200 X"
+        )
+
+    waymore.respond(respond)
+    config = waymore.config(FILTER_URL=value)
+    output, _ = waymore.run("-i", "one.com", "-mode", "U", "--providers", "wayback", config=config)
+
+    assert output.split() == ["https://one.com/c"]
