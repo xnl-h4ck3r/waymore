@@ -97,3 +97,55 @@ def test_limit_requests_for_ghostarchive(waymore, limit, expected):
     waymore.run("-i", "one.com", "-mode", "U", "--providers", "ghostarchive", "-lr", limit)
 
     assert len(waymore.requested) == expected
+
+
+@pytest.mark.parametrize("source", ["otx", "virustotal", "commoncrawl"])
+@pytest.mark.parametrize(
+    "dates, expected",
+    [
+        (("-to", "2020"), ["2019-12-31", "2020-06-15"]),
+        (("-to", "202006"), ["2019-12-31", "2020-06-15"]),
+        (("-to", "20200614"), ["2019-12-31"]),
+        (("-from", "2020"), ["2020-06-15", "2021-01-01"]),
+        (("-from", "2020", "-to", "2020"), ["2020-06-15"]),
+    ],
+)
+def test_date_range(waymore, source, dates, expected):
+    days = ["2019-12-31", "2020-06-15", "2021-01-01"]
+
+    def respond(url):
+        if "alienvault" in url:
+            entries = [
+                {"url": f"https://one.com/{day}", "httpcode": 200, "date": f"{day}T10:00:00.5"}
+                for day in days
+            ]
+            return FakeResponse(json.dumps({"full_size": 3, "url_list": entries}))
+        if "virustotal" in url:
+            entries = [
+                {"url": f"https://one.com/{day}", "scan_date": f"{day} 10:00:00"} for day in days
+            ]
+            return FakeResponse(json.dumps({"detected_urls": entries}))
+        entries = [
+            {"url": f"https://one.com/{day}", "timestamp": day.replace("-", "") + "100000"}
+            for day in days
+        ]
+        return FakeResponse("\n".join(json.dumps(entry) for entry in entries))
+
+    waymore.respond(respond)
+    waymore.module.getCommonCrawlIndexes = lambda: {"https://index.commoncrawl.org/index"}
+    config = waymore.config(VIRUSTOTAL_API_KEY="key")
+    args = ("-i", "one.com", "-mode", "U", "--providers", source, *dates)
+    output, _ = waymore.run(*args, config=config)
+
+    assert sorted(url.rsplit("/", 1)[1] for url in output.split()) == expected
+
+
+@pytest.mark.parametrize(
+    "to_date, expected",
+    [("2021", "2021-12-31"), ("202002", "2020-02-29"), ("2021020312", "2021-02-03")],
+)
+def test_urlscan_date_range(waymore, to_date, expected):
+    args = ("-i", "one.com", "-mode", "U", "--providers", "urlscan", "-from", "2019")
+    waymore.run(*args, "-to", to_date)
+
+    assert f"date:[2019-01-01%20TO%20{expected}]" in waymore.requested[0]

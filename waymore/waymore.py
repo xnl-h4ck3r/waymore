@@ -6,6 +6,7 @@
 
 import argparse
 import asyncio
+import calendar
 import enum
 import ipaddress
 import json
@@ -3156,20 +3157,14 @@ def validateArgIPAddress(x):
     return x
 
 
-def parseDateArg(dateArg):
+def isInDateRange(timestamp):
     """
-    Parse a date argument from the command line into a datetime object
+    Check if a timestamp (YYYYMMDDhhmmss) is within the -from and -to arguments.
+    Partial dates include the whole period, e.g. -to 2021 includes everything in 2021
     """
-    formats = {
-        4: "%Y",
-        6: "%Y%m",
-        8: "%Y%m%d",
-        10: "%Y%m%d%H",
-        12: "%Y%m%d%H%M",
-        14: "%Y%m%d%H%M%S",
-    }
-    fmt = formats.get(len(dateArg))
-    return datetime.strptime(dateArg, fmt)
+    if args.from_date is not None and timestamp < args.from_date.ljust(14, "0"):
+        return False
+    return args.to_date is None or timestamp <= args.to_date.ljust(14, "9")
 
 
 def processAlienVaultPage(url):
@@ -3283,16 +3278,8 @@ def processAlienVaultPage(url):
 
                             urlDate = datetime.strptime(urlDateStr, "%Y-%m-%dT%H:%M:%S")
 
-                            # If from date passed, check
-                            if args.from_date is not None:
-                                fromDate = parseDateArg(args.from_date)
-                                if urlDate < fromDate:
-                                    addLink = False
-                            # If to date passed, check
-                            if args.to_date is not None:
-                                toDate = parseDateArg(args.to_date)
-                                if urlDate >= toDate:
-                                    addLink = False
+                            if not isInDateRange(urlDate.strftime("%Y%m%d%H%M%S")):
+                                addLink = False
                         except Exception as e:
                             if verbose():
                                 writerr(
@@ -3961,12 +3948,13 @@ def getGhostArchiveWARC(originalUrl, domUrl):
         writerr(colored("ERROR getGhostArchiveWARC 1:  " + str(e), "red"))
 
 
-def format_date_for_urlscan(date_str):
-    # Handle different lengths of input
+def format_date_for_urlscan(date_str, endOfPeriod=False):
+    # Handle different lengths of input. If it's the date to search up to, then include the whole year or month
     if len(date_str) == 4:  # YYYY
-        date_str += "0101"
+        date_str += "1231" if endOfPeriod else "0101"
     elif len(date_str) == 6:  # YYYYMM
-        date_str += "01"
+        lastDay = calendar.monthrange(int(date_str[:4]), int(date_str[4:]))[1]
+        date_str += str(lastDay) if endOfPeriod else "01"
 
     # Convert to YYYY-MM-DD format
     try:
@@ -4001,7 +3989,7 @@ def getURLScanUrls():
             else:
                 fromDate = "2016-01-01"  # The year URLScan started
             if args.to_date:
-                toDate = format_date_for_urlscan(str(args.to_date)[:8])
+                toDate = format_date_for_urlscan(str(args.to_date)[:8], True)
             else:
                 toDate = "now"
             url = url.replace("{DATERANGE}", f"%20date:[{fromDate}%20TO%20{toDate}]")
@@ -4988,32 +4976,14 @@ def processCommonCrawlCollection(cdxApiUrl):
                         # Only continue if the URL falls within the date range specified
                         if args.from_date is not None or args.to_date is not None:
                             try:
-                                ts = data["timestamp"]
-
-                                # Normalize helper: pad/truncate date string to 14 digits (YYYYMMDDhhmmss)
-                                def normalize_date(d, is_from):
-                                    if d is None:
-                                        return None
-                                    d = d.strip()
-                                    # Pad to 14 digits: from_date pads with 0s, to_date with 9s
-                                    if is_from:
-                                        return (d + "0" * (14 - len(d)))[:14]
-                                    else:
-                                        return (d + "9" * (14 - len(d)))[:14]
-
-                                from_ts = normalize_date(args.from_date, True)
-                                to_ts = normalize_date(args.to_date, False)
-
-                                # Compare numerically
-                                if from_ts and ts < from_ts:
-                                    continue
-                                if to_ts and ts > to_ts:
+                                if not isInDateRange(data["timestamp"]):
                                     continue
 
                             except Exception:
                                 writerr(
                                     colored(
-                                        "ERROR processCommonCrawlCollection 3: Cannot get timestamp from line {line}: {str(e)}",
+                                        "ERROR processCommonCrawlCollection 3: Cannot get timestamp from line: "
+                                        + str(line),
                                         "red",
                                     )
                                 )
@@ -5473,16 +5443,8 @@ def getVirusTotalUrls():
                 # Filter by date if -from or -to was passed and we have a date for the url
                 if scan_date and (args.from_date is not None or args.to_date is not None):
                     urlDate = datetime.strptime(scan_date, "%Y-%m-%d %H:%M:%S")
-                    # If from date passed, check
-                    if args.from_date is not None:
-                        fromDate = parseDateArg(args.from_date)
-                        if urlDate < fromDate:
-                            continue
-                    # If to date passed, check
-                    if args.to_date is not None:
-                        toDate = parseDateArg(args.to_date)
-                        if urlDate >= toDate:
-                            continue
+                    if not isInDateRange(urlDate.strftime("%Y%m%d%H%M%S")):
+                        continue
 
                 # Process URL
                 processVirusTotalUrl(url)
