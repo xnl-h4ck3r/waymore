@@ -2956,19 +2956,24 @@ def matchPattern(matchValues):
     return re.escape(matchValues).replace(",", "|")
 
 
+def getHostname(url):
+    """
+    Get the hostname of a URL, or the input. If the input is only a TLD, then it will start with a period, e.g. .mil
+    """
+    tldExtract = tldextract.extract(url)
+    if tldExtract.domain == "":
+        return "." + tldExtract.suffix
+    # There isn't a suffix for an IP address
+    parts = (tldExtract.subdomain, tldExtract.domain, tldExtract.suffix)
+    return ".".join(part for part in parts if part != "")
+
+
 def isInputHost(url):
     """
     Check the host of a link is the input domain, or one of its sub domains. Some sources can return links for other domains
     """
-    tldExtract = tldextract.extract(url)
-    subDomain = tldExtract.subdomain
-    if subDomain != "":
-        subDomain = subDomain + "."
-    hostname = subDomain + tldExtract.domain + "." + tldExtract.suffix
-    return (
-        re.search(r"(^|\.)" + re.escape(argsInputHostname) + "$", hostname, flags=re.IGNORECASE)
-        is not None
-    )
+    pattern = r"(^|\.)" + re.escape(argsInputHostname.lstrip(".")) + "$"
+    return re.search(pattern, getHostname(url), flags=re.IGNORECASE) is not None
 
 
 def passesFilters(url, httpCode=None, mimeType=""):
@@ -3323,8 +3328,10 @@ def getAlienVaultUrls():
         stopSourceAlienVault = False
         linksFoundAlienVault = set()
 
-        # Set the Alien Vault API indicator types of domain or hostname (has subdomain)
-        if inputIsSubDomain:
+        # Set the Alien Vault API indicator types of domain, hostname (has subdomain) or IPv4
+        if re.fullmatch(r"\d+(\.\d+){3}", argsInputHostname):
+            indicatorType = "IPv4"
+        elif inputIsSubDomain:
             indicatorType = "hostname"
         else:
             indicatorType = "domain"
@@ -3993,7 +4000,7 @@ def getURLScanUrls():
         apiKey = URLSCAN_API_KEY
 
         # Set the URL to just the hostname
-        url = URLSCAN_URL.replace("{DOMAIN}", quote(argsInputHostname))
+        url = URLSCAN_URL.replace("{DOMAIN}", quote(argsInputHostname.lstrip(".")))
 
         # If the --from-date or --to-date parameters were paassed then also add a date filter
         if args.from_date or args.to_date:
@@ -7423,7 +7430,7 @@ async def fetch_all_sources_async():
         tasks.append(("Wayback Machine", fetch_wayback_async()))
     if not args.xcc and stopProgram is None:
         tasks.append(("Common Crawl", fetch_commoncrawl_async()))
-    if not args.xav and stopProgram is None and not argsInput.startswith("."):
+    if not args.xav and stopProgram is None and not argsInputHostname.startswith("."):
         tasks.append(("AlienVault OTX", fetch_alienvault_async()))
     if not args.xus and stopProgram is None:
         tasks.append(("URLScan", fetch_urlscan_async()))
@@ -7925,17 +7932,13 @@ def main():
             else:
                 argsInput = cleaned.lower()
 
-            # Get the input hostname
-            tldExtract = tldextract.extract(argsInput)
-            subDomain = tldExtract.subdomain
-            inputIsSubDomain = False
-            if subDomain != "":
-                inputIsSubDomain = True
-                subDomain = subDomain + "."
-
-            # Convert domain to punycode
+            # Get the input hostname, and convert any part of it that contains unicode characters to punycode
+            host, separator, inputPath = argsInput.partition("/")
             try:
-                punyCode = tldExtract.domain.encode("idna").decode("ascii")
+                punyCode = ".".join(
+                    label.encode("idna").decode("ascii") if label != "" else ""
+                    for label in host.split(".")
+                )
             except UnicodeError as e:
                 writerr(
                     colored(
@@ -7943,20 +7946,18 @@ def main():
                     )
                 )
                 continue
-            if tldExtract.domain != punyCode:
+            if host != punyCode:
                 writerr(
                     colored(
                         getSPACER(
-                            f"IMPORTANT:  You passed a domain that contains unicode characters, so this will be converted to Punycode when retrieving from archived sources, i.e. {punyCode}.{tldExtract.suffix}\n"
+                            f"IMPORTANT:  You passed a domain that contains unicode characters, so this will be converted to Punycode when retrieving from archived sources, i.e. {punyCode}\n"
                         ),
                         "yellow",
                     )
                 )
-                argsInput = argsInput.replace(tldExtract.domain, punyCode)
-                rootDomain = punyCode
-            else:
-                rootDomain = tldExtract.domain
-            argsInputHostname = subDomain + rootDomain + "." + tldExtract.suffix
+                argsInput = punyCode + separator + inputPath
+            argsInputHostname = getHostname(punyCode)
+            inputIsSubDomain = tldextract.extract(punyCode).subdomain != ""
 
             # Warn user if a sub domains may have been passed
             if inputIsSubDomain:
